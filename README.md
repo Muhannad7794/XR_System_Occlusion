@@ -1,8 +1,8 @@
-# VP_AR_full_System — Offline Pipeline
+# XR_System_Occlusion — Offline Pipeline
 
 This repository holds the **offline analysis and calibration pipeline** of a base-free virtual production and augmented reality (VP/AR) system. The system films a performer with a **production camera** (the *plate camera*, whose image is the plate the CG is composited into) and uses a **ZED 2i** stereo camera mounted on the same rig as camera tracker, motion-capture sensor and depth sensor. A **Jetson AGX Orin** on the rig runs the ZED; **Unreal Engine 5** on a workstation composites CG elements into the plate image in real time, so that real objects and people can hide CG objects (occlusion) and CG can react to the performer's movement.
 
-The real-time side lives in [`VP_AR_full_System_runtime`](https://github.com/Muhannad7794/VP_AR_full_System_runtime). This repository produces the numbers that the real-time system depends on, and the evidence that those numbers are correct:
+The real-time side lives in [`XR_System_runtime`](https://github.com/Muhannad7794/XR_System_runtime). This repository produces the numbers that the real-time system depends on, and the evidence that those numbers are correct:
 
 | Service | Question it answers | Main result |
 |---|---|---|
