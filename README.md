@@ -11,8 +11,9 @@ The real-time side lives in [`VP_AR_full_System_runtime`](https://github.com/Muh
 | **Spatial alignment** | Where is the plate camera relative to the ZED, and what are its lens properties? | Calibration values for Unreal Engine, with validation |
 | **Kinematics** | How noisy is the ZED skeleton, and how well does the 1 Euro filter clean it? | Filtered joint trajectories, movement metrics |
 | **Occlusion refinement** | Which ZED depth pixels are unreliable, and where? | Confidence-gating statistics and maps |
+| **System validation** | How far off is the CG in the final live image, and why? | Delay, trembling, lens error and drift per run, compared between runs |
 
-Every service runs inside the same GPU Docker image and writes its plots to `data/plots/<dataset>/`. The figures in this README are examples of those plots, with an explanation of how to read each one.
+Every service runs inside the same GPU Docker image and writes its plots to `data/plots/<dataset>/` (system validation: `data/plots/validation/<run>/`). The figures in this README are examples of those plots, with an explanation of how to read each one.
 
 ### Plate camera and naming
 
@@ -38,6 +39,7 @@ The results and figures shown below are from **dataset_06** (URSA Mini Pro 12K) 
 - [Phase 4: Kinematic Extraction and Filtering](#-phase-4-kinematic-extraction-and-filtering)
 - [Phase 5: Embodied Interaction — Kinematic AR](#-phase-5-embodied-interaction--kinematic-ar)
 - [Phase 6: Occlusion Refinement](#-phase-6-occlusion-refinement)
+- [Phase 7: System Validation](#-phase-7-system-validation)
 - [Related Repositories](#-related-repositories)
 - [Output Reference](#output-reference)
 - [Directory Structure](#directory-structure)
@@ -69,6 +71,7 @@ docker compose build extract
 | `align` | `run_spatial.sh` | `spatial_alignment/`, `run_spatial.sh`, `data/` |
 | `filter` | `run_filtering.sh` | `skeleton_filtering/`, `run_filtering.sh`, `data/` |
 | `occlusion` | `run_occlusion.sh` | `occlusion_refinement/`, `run_occlusion.sh`, `data/` |
+| `validate` | `run_validation.sh` | `system_validation/`, `spatial_alignment/`, `run_validation.sh`, `data/` |
 
 ```bash
 docker compose run --rm <service> ./<runner>.sh <dataset name>
@@ -353,7 +356,7 @@ All errors are in plate pixels (1 px ≈ 0.5 mm at 1 m for fx = 1883 px). Two **
 - **Scale check:** the ratio between the ZED's measured depth and the board distance computed from the board's size. **0.9945** for dataset_06: the ZED depth reads 0.55 % shorter than the board geometry, just outside the 0.5 % tolerance (square implied by the depth: 28.20 mm instead of 28.36 mm). For dataset_05 it was 1.0009; with the design square length (28 mm) it had been 1.013, which revealed that the print was 1.3 % larger than designed.
 - **Runtime bias check:** the largest average offset of the end-to-end error in any distance band, the systematic shift visible along occlusion edges. **0.77 px** for dataset_06 (limit 1 px), so the 0.55 % scale difference is not visible in the composite at these distances.
 
-The calibration is **graded on the excess over the floor**, because only that part can be improved by a better calibration: below 0.5 px Excellent, 1 px Good, 2 px Acceptable, otherwise Poor. Dataset_06 is graded **Good** (0.56 px held-out excess); dataset_05 was graded Acceptable (1.53 px). The remaining runtime error is the lens distortion that the pinhole shader leaves out (last row of the table), not the calibration.
+The calibration is **graded on the excess over the floor**, because only that part can be improved by a better calibration: below 0.5 px Excellent, 1 px Good, 2 px Acceptable, otherwise Poor. Dataset_06 is graded **Good** (0.56 px held-out excess); dataset_05 was graded Acceptable (1.53 px). The remaining runtime error is the lens distortion that the pinhole shader leaves out (last row of the table), not the calibration. Phase 7 measures the same distortion in the live composite.
 
 **Reprojection error analysis** — `spatial/reprojection_error_analysis.png`
 
@@ -676,11 +679,145 @@ The removed pixels concentrate on silhouette edges, in the gaps between the arms
 
 ---
 
+## 📏 Phase 7: System Validation
+
+```bash
+docker compose run --rm validate ./run_validation.sh <run> [--calibration DATASET] [--set KEY=VALUE ...] [--skip-detection]
+docker compose run --rm validate ./run_validation.sh --compare [run ...]
+```
+
+Phases 2 and 3 validate the calibration on recorded datasets. This phase measures the **complete live system**: camera tracking, network, smoothing, plate delay, CG cameras and composite together, from a recording of the final image. It replaces judging by eye with numbers that can be compared between runs, so the effect of a setting or a filter is measured by switching it on and off.
+
+### 7.1 How it works
+
+The recording shows two objects side by side, at the same distance from the camera:
+
+- the **real ChArUco board** of Phase 3 on a stand, which is part of the plate image, and
+- a **virtual marker**: a flat plane in Unreal Engine with one ArUco marker as its texture (`DICT_4X4_50`, ID 49, not used by the board), which is part of the CG layer.
+
+![Real board and virtual marker in the composite](docs/assets/validation/composite_frame.jpg)
+
+> One frame of the composite with the detections drawn on it. Orange: the real board. Blue: the virtual marker, which exists only in Unreal Engine.
+
+The board shows the true camera motion in every frame. From it, the service computes where the virtual marker should appear and compares that with where it does appear. The difference is the error of the whole system. Both objects are measured in the **same frame**, so an uneven or shaky pan moves both together and does not create an error by itself.
+
+The marker's place next to the board is taken from the first still period of the recording. A constant placement offset is therefore not counted as an error: every result is a change relative to that period.
+
+| Step | Script | Question it answers |
+|---|---|---|
+| 1 | `detect_markers.py` | Where are the board and the marker in every frame, and where should the marker be? |
+| 2 | `analyse_stillness.py` | How much does the marker tremble while the camera is still? |
+| 3 | `analyse_delay.py` | How late is the CG layer, and does the tracking get lost? |
+| 4 | `analyse_lens.py` | How does the error change across the image, and how much of it is lens distortion? |
+| 5 | `compare_runs.py` | What changed between runs? |
+
+### 7.2 Recording a run
+
+1. Place the board facing the camera at lens height, about 1.5 m away. Do not put it on a screen.
+2. Place the virtual plane at the same distance as the board, beside it. A plane at another distance shifts against the board during a pan even with perfect tracking.
+3. Use a short exposure time (about 1/500 s). Motion blur hides the small markers of the board.
+4. Record the final composite at 1920 × 1080 and a constant 30 fps, for example the NDI output in OBS, without scaling.
+5. Start with at least 5 seconds of standing still, then pan slowly. For the lens error, also hold still for a few seconds with the marker near the centre, halfway to the edge and at the edge, and return to the start.
+6. Save it as `data/raw/validation/<run>.mp4` (or `.mkv`).
+
+Change **one setting at a time** between runs, keep the pan speeds similar, and store the settings with the run:
+
+```bash
+docker compose run --rm validate ./run_validation.sh test_03_edges \
+    --set offset_s=0 --set smoothing=off --set zed_sdk=5.2
+```
+
+`--calibration` names the dataset whose spatial calibration describes the plate lens (default `dataset_06`). `--skip-detection` reuses the detections and repeats only the analysis.
+
+### 7.3 Acceptance limits
+
+| Quantity | Limit | Reason |
+|---|---|---|
+| Trembling while still | 0.5 px | Hard to see at 1080p |
+| Delay of the CG layer | 5 ms | About 2 px of error in a slow pan (10°/s) and 5 px in a fast one (30°/s) |
+| Error across the image, camera still | 2 px | The calibration itself is accurate to about 1.2 px (3.7) |
+
+These are engineering targets of this project, not a published standard. They are defined in one place, `LIMITS` in `system_validation/validation_common.py`. A result is **borderline** when its uncertainty reaches across the limit.
+
+### 7.4 Results — baseline, December 2026
+
+ZED SDK 5.2, plate delay 1 frame, pinhole CG cameras (no lens distortion). *Smoothing* is the 1 Euro Filter on the camera pose with `FcMin` 0.5, `Beta` 0.05, `DCutoff` 1.0 on all axes; *offset* is the LiveLink source offset.
+
+| Run | Offset | Smoothing | Delay | Typical error while panning | Trembling | Lost tracking |
+|---|---|---|---|---|---|---|
+| `trial1_offset33_smoothing-on` | 33 ms | on | 185 ± 22 ms | 19.8 px | 0.03 px | 1.4 s |
+| `trial2_offset0_smoothing-on` | 0 | on | 150 ± 41 ms | 17.9 px | 0.03 px | 3.3 s |
+| `trial3_offset0_smoothing-off` | 0 | off | **5 ± 14 ms** | **4.2 px** | 0.04 px | none |
+| `test_03_edges` | 0 | off | 10 ± 11 ms | 1.2 px | 0.01 px | none |
+
+- **The smoothing filter causes most of the delay.** With these values it adds about 145 ms and removes almost no visible trembling on a tripod. Handheld operation has not been measured yet.
+- **The method measures a known change correctly.** Between the first two runs only the LiveLink offset changed, by 33 ms; the measured delay changed by 35 ms.
+- **Lost tracking** occurred once in each run with smoothing on and in neither run with it off. Four runs are not enough to name the cause.
+
+Error with the camera still, `test_03_edges`:
+
+| Marker position (from the optical centre) | Visible error | Left after removing lens distortion |
+|---|---|---|
+| +353 px (start) | 0 (reference) | 0 (reference) |
+| +604 px (halfway) | 12.0 px | 3.7 px |
+| +851 px (edge) | **18.3 px** | 2.0 px |
+| +381 px (returned to the start) | 6.2 px | **5.6 px** |
+
+- **Lens distortion is the largest error.** At the edge, correcting it would reduce the error from 18.3 px to about 2 px. This confirms, in the live image, the distortion that Phase 3 predicts for the pinhole runtime.
+- **The tracking drifts.** After the camera returned to its starting position the marker was 5.6 px off, and it kept moving slowly while the camera stood still. Neither smoothing nor a lens correction removes this.
+
+### 7.5 Plots
+
+**Comparison of runs** — `validation/comparison.png`
+
+![Comparison of validation runs](docs/assets/validation/comparison.png)
+
+> Each result for every run, with its limit as a dashed line. Bars that end left of the line pass. "Not measured" means that the recording did not contain the movement that the test needs.
+
+**Error over time** — `validation/<run>/delay_over_time.png`
+
+| Smoothing on | Smoothing off |
+|:---:|:---:|
+| ![Error over time, smoothing on](docs/assets/validation/delay_over_time_smoothing_on.png) | ![Error over time, smoothing off](docs/assets/validation/delay_over_time_smoothing_off.png) |
+
+> Top: the horizontal position of the marker (blue) and where it should be (orange). Bottom: the difference. With a delay the blue curve runs behind the orange one, and the error changes sign with the pan direction. Grey areas are periods of lost tracking, which are left out of the delay estimate. The two plots have different vertical scales.
+
+**Error against pan speed** — `validation/<run>/delay_against_speed.png`
+
+| Smoothing on | Smoothing off |
+|:---:|:---:|
+| ![Error against speed, smoothing on](docs/assets/validation/delay_against_speed_smoothing_on.png) | ![Error against speed, smoothing off](docs/assets/validation/delay_against_speed_smoothing_off.png) |
+
+> Each dot is one video frame. A pure delay places the dots along a sloped line: the faster the pan, the larger the error, and the slope is the delay. Dots spread around a nearly flat line mean that the remaining error is not a delay.
+
+**Error across the image** — `validation/<run>/lens_error.png`
+
+![Error across the image](docs/assets/validation/lens_error.png)
+
+> The error in each still period against the marker's position in the image. Blue: what the viewer sees. Orange: what would remain after a perfect distortion correction. A blue series that grows towards the edge while the orange one stays low is lens distortion. Orange points away from zero are tracking drift, placement or calibration error.
+
+**Movement while still** — `validation/<run>/stillness.png`
+
+![Movement while still](docs/assets/validation/stillness.png)
+
+> The position of the virtual marker (blue) and the real board (orange) while the camera does not move. Fast movement is trembling. Slow movement is tracking drift, which smoothing does not remove.
+
+### 7.6 Limits
+
+- The service measures the **total** error. The share of one component is found by changing only that component between two runs.
+- The delay of an adaptive filter depends on speed: the 1 Euro Filter delays slow movement more than fast movement. The value is an effective delay at the pan speed of the run, which is stored with it.
+- The uncertainty of the delay is larger than its 5 ms limit in these runs, so values near the limit cannot be separated from it.
+- Drift over time also contributes to the error between still periods.
+- Repeated video frames are detected and left out. A dropped frame in the recording does not change the measured position error, but a pause in the video is not evidence of a tracking stall. Frame delivery of the ZED is tested on the Jetson with `diagnostics/grab_test.py` in the rig repository.
+- Occlusion (depth delay and edge quality) is not measured by this service yet.
+
+---
+
 ## 🔗 Related Repositories
 
 | Repository | Role |
 |---|---|
-| [`VP_AR_full_System`](https://github.com/Muhannad7794/VP_AR_full_System) | This repository. Offline pipeline: extraction, temporal and spatial alignment, kinematics, occlusion validation. |
+| [`VP_AR_full_System`](https://github.com/Muhannad7794/VP_AR_full_System) | This repository. Offline pipeline: extraction, temporal and spatial alignment, kinematics, occlusion validation, system validation. |
 | [`VP_AR_full_System_runtime`](https://github.com/Muhannad7794/VP_AR_full_System_runtime) | UE5 runtime: camera tracking, compositing, occlusion, EI descriptor components, Niagara, mode switching. |
 | [`vp_baseFree_tracking`](https://github.com/Muhannad7794/vp_baseFree_tracking) | Adaptive smoothing analysis pipeline for camera tracking. |
 
@@ -724,6 +861,14 @@ The removed pixels concentrate on silhouette edges, in the gaps between the arms
 | **Occlusion refinement** | |
 | `data/json_output/<dataset>/occlusion_stage1_report.json` | Gating statistics, per-frame rates, selected samples |
 | `data/plots/<dataset>/occlusion/` | `confidence_gating_rejection_rate.png`, `rejection_frequency_map.png`, `samples/` |
+| **System validation** | |
+| `data/raw/validation/<run>.mp4` | Recording of the final composite (input) |
+| `data/json_output/validation/<run>/settings.json` | Runtime settings, video, board and still periods of the run |
+| `data/json_output/validation/<run>/frames.csv` | Board, marker and target position in every frame |
+| `data/json_output/validation/<run>/stillness.json`, `delay.json`, `lens.json` | Results, limits and verdicts |
+| `data/json_output/validation/runs.csv` | One row per run |
+| `data/plots/validation/<run>/` | `composite_frame.jpg`, `stillness.png`, `delay_over_time.png`, `delay_against_speed.png`, `lens_error.png` |
+| `data/plots/validation/comparison.png` | The compared runs |
 
 ### README figures
 
@@ -733,6 +878,15 @@ The removed pixels concentrate on silhouette edges, in the gaps between the arms
 ./collect_readme_assets.sh [spatial and temporal dataset] [kinematics dataset] [occlusion dataset]
 # default: ./collect_readme_assets.sh dataset_06 dataset_01 dataset_01
 ```
+
+The validation figures are refreshed separately, because they come from several runs:
+
+```bash
+./collect_readme_assets.sh --validation [run with smoothing on] [run with smoothing off] [run with holds]
+# default: --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges
+```
+
+This also copies `runs.csv` to `docs/assets/validation/`, so the numbers behind the figures are under version control.
 
 ---
 
@@ -748,8 +902,10 @@ VP_AR_full_System/
 ├── spatial_alignment/        # Phase 3
 ├── skeleton_filtering/       # Phase 4
 ├── occlusion_refinement/     # Phase 6
+├── system_validation/        # Phase 7
 ├── extract_frames.py         # Phase 1
 ├── run_extract.sh  run_temporal.sh  run_spatial.sh  run_filtering.sh  run_occlusion.sh
+├── run_validation.sh
 ├── collect_readme_assets.sh
 ├── docker-compose.yml  Dockerfile  requirements.txt
 └── README.md  directory_structure.txt
