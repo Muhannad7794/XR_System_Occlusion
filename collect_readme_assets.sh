@@ -7,13 +7,14 @@
 # Defaults:
 #   ./collect_readme_assets.sh dataset_06 dataset_01 dataset_01
 #
+# The system validation figures come from several runs and are copied on their own:
+#   ./collect_readme_assets.sh --validation [smoothing_on_run] [smoothing_off_run] [holds_run]
+# Defaults:
+#   --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges
+#
 # The spatial dataset also provides the temporal alignment plots, because the
 # README shows both phases for the same recording. Missing plots are reported
 # and skipped; the script never deletes anything.
-
-SPATIAL=${1:-dataset_06}
-KINEMATICS=${2:-dataset_01}
-OCCLUSION=${3:-dataset_01}
 
 MISSING=0
 
@@ -29,6 +30,39 @@ copy() {
     MISSING=$((MISSING + 1))
   fi
 }
+
+finish() {
+  echo ""
+  if [ "$MISSING" -gt 0 ]; then
+    echo "$MISSING file(s) missing. Run the phase that produces them, or pass another name."
+    exit 1
+  fi
+  echo "The figures are in docs/assets/. Add them with: git add docs/assets"
+  exit 0
+}
+
+if [ "$1" = "--validation" ]; then
+  ON=${2:-trial2_offset0_smoothing-on}
+  OFF=${3:-trial3_offset0_smoothing-off}
+  HOLDS=${4:-test_03_edges}
+  PLOTS=data/plots/validation
+  ASSETS=docs/assets/validation
+  echo "System validation (smoothing on: $ON, smoothing off: $OFF, holds: $HOLDS)"
+  copy "$PLOTS/$OFF/composite_frame.jpg" "$ASSETS/composite_frame.jpg"
+  for f in delay_over_time delay_against_speed; do
+    copy "$PLOTS/$ON/$f.png" "$ASSETS/${f}_smoothing_on.png"
+    copy "$PLOTS/$OFF/$f.png" "$ASSETS/${f}_smoothing_off.png"
+  done
+  copy "$PLOTS/$HOLDS/lens_error.png" "$ASSETS/lens_error.png"
+  copy "$PLOTS/$HOLDS/stillness.png" "$ASSETS/stillness.png"
+  copy "$PLOTS/comparison.png" "$ASSETS/comparison.png"
+  copy "data/json_output/validation/runs.csv" "$ASSETS/runs.csv"
+  finish
+fi
+
+SPATIAL=${1:-dataset_06}
+KINEMATICS=${2:-dataset_01}
+OCCLUSION=${3:-dataset_01}
 
 echo "Temporal alignment ($SPATIAL)"
 for f in sync_luma sync_correlation sync_drift sync_residuals; do
@@ -57,9 +91,4 @@ done
 SAMPLE=$(ls data/plots/$OCCLUSION/occlusion/samples/sample_*.png 2>/dev/null | head -n 1)
 copy "${SAMPLE:-data/plots/$OCCLUSION/occlusion/samples/sample_*.png}" "docs/assets/occlusion/sample_example.png"
 
-echo ""
-if [ "$MISSING" -gt 0 ]; then
-  echo "$MISSING plot(s) missing. Run the phase that produces them, or pass another dataset name."
-  exit 1
-fi
-echo "All README figures are in docs/assets/. Add them with: git add docs/assets"
+finish

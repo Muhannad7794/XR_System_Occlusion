@@ -49,6 +49,20 @@
 │   │       ├── validation_report.json           # Validation errors, checks and grade
 │   │       └── occlusion_stage1_report.json     # Confidence-gating statistics
 │   │
+│   ├── raw/validation/<run>.mp4                 # Recording of the live composite (Phase 7 input)
+│   ├── json_output/validation/
+│   │   ├── runs.csv                             # One row per run
+│   │   └── <run>/                               # settings.json, frames.csv, stillness.json,
+│   │                                            #   delay.json, lens.json
+│   ├── plots/validation/
+│   │   ├── comparison.png                       # Results of the compared runs against the limits
+│   │   └── <run>/
+│   │       ├── composite_frame.jpg              # One frame with the detections drawn on it
+│   │       ├── stillness.png                    # Movement while the camera is still
+│   │       ├── delay_over_time.png              # Marker and target position, and the error
+│   │       ├── delay_against_speed.png          # Error against pan speed
+│   │       └── lens_error.png                   # Error in each still period across the image
+│   │
 │   ├── txt_output/<dataset_name>/
 │   │   └── mapping_comparison.txt               # Frames changed by the smoothing
 │   │
@@ -84,7 +98,7 @@
 ├── docs/
 │   ├── index.html                               # Project page
 │   └── assets/                                  # Figures shown in README.md (collect_readme_assets.sh)
-│       ├── temporal/  spatial/  kinematics/  occlusion/
+│       ├── temporal/  spatial/  kinematics/  occlusion/  validation/
 │       └── (top-level images used by index.html)
 │
 ├── extract_frames.py                            # Phase 1: frames, depth, confidence, timestamps, signals
@@ -118,16 +132,26 @@
 │   ├── occlusion_pipeline.py                    # Refinement stages (confidence gating)
 │   └── validate_occlusion.py                    # Removal statistics, maps and sample figures
 │
+├── system_validation/                           # Phase 7: error of the complete live system
+│   ├── validation_common.py                     # Limits, paths, geometry, still periods, plot style
+│   ├── detect_markers.py                        # Step 1: board, virtual marker and target per frame
+│   ├── analyse_stillness.py                     # Step 2: trembling and slow movement while still
+│   ├── analyse_delay.py                         # Step 3: delay and lost tracking while panning
+│   ├── analyse_lens.py                          # Step 4: error across the image, drift after return
+│   └── compare_runs.py                          # Step 5: runs.csv and comparison.png
+│
 ├── run_extract.sh                               # ./run_extract.sh <dataset> [options]
 ├── run_temporal.sh                              # ./run_temporal.sh <dataset> [sync_frames.py options]
 ├── run_spatial.sh                               # ./run_spatial.sh <dataset> [zed.json] [--plate-model NAME]
 │                                                #   [--from-step N] [--square-mm MM]
 ├── run_filtering.sh                             # ./run_filtering.sh <dataset> [--joint J --axis A]
 ├── run_occlusion.sh                             # ./run_occlusion.sh <dataset> [options]
+├── run_validation.sh                            # ./run_validation.sh <run> [--calibration DATASET]
+│                                                #   [--set KEY=VALUE] | --compare [run ...]
 ├── collect_readme_assets.sh                     # Copies README figures from data/plots/ to docs/assets/
 │
-├── docker-compose.yml                           # Services extract, sync, align, filter, occlusion
-│                                                #   (one shared image, GPU, zed_resources volume)
+├── docker-compose.yml                           # Services extract, sync, align, filter, occlusion,
+│                                                #   validate (one shared image, GPU except validate)
 ├── Dockerfile                                   # ZED SDK 5.2.3 / CUDA 12.8 image, pyzed, OpenCV-contrib,
 │                                                #   PyTorch, NumPy 2
 ├── requirements.txt                             # Python dependencies
