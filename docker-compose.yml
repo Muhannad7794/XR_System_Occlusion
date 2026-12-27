@@ -101,5 +101,17 @@ services:
               count: all
               capabilities: [gpu]
 
+  # System validation (measures recordings of the live composite). Runs on the
+  # CPU, and uses the board definition of the spatial alignment service.
+  validate:
+    <<: *pipeline_image
+    container_name: system_validation
+    command: tail -f /dev/null
+    volumes:
+      - ./data:/VP_AR_full_System_dockerized/data
+      - ./spatial_alignment:/VP_AR_full_System_dockerized/spatial_alignment
+      - ./system_validation:/VP_AR_full_System_dockerized/system_validation
+      - ./run_validation.sh:/VP_AR_full_System_dockerized/run_validation.sh
+
 volumes:
   zed_resources:
