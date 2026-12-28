@@ -77,7 +77,9 @@ def runs_of(mask):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Delay and lost tracking while panning.")
+    parser = argparse.ArgumentParser(
+        description="Delay and lost tracking while panning."
+    )
     parser.add_argument("--run", required=True)
     args = parser.parse_args()
     p = vc.run_paths(args.run)
@@ -114,7 +116,7 @@ def main():
         for a, b in runs_of(exceeded):
             if b - a < LOST_MIN_S * fps:
                 continue
-            updated[max(0, a - window // 4):b + window // 4] = True
+            updated[max(0, a - window // 4) : b + window // 4] = True
             events.append((a, b))
         if (updated == lost).all():
             break
@@ -133,14 +135,18 @@ def main():
     for a, b in events:
         camera = float(np.ptp(shifted(t, target, delay)[a:b])) * px_per_degree
         virtual = float(np.ptp(marker[a:b])) * px_per_degree
-        lost_periods.append({
-            "start_s": round(t[a], 2),
-            "duration_s": round((b - a) / fps, 2),
-            "largest_error_px": round(float(np.abs(remaining[a:b] - baseline).max()), 1),
-            "camera_moved_px": round(camera, 1),
-            "marker_moved_px": round(virtual, 1),
-            "held": bool(virtual < HELD_FRACTION * camera),
-        })
+        lost_periods.append(
+            {
+                "start_s": round(t[a], 2),
+                "duration_s": round((b - a) / fps, 2),
+                "largest_error_px": round(
+                    float(np.abs(remaining[a:b] - baseline).max()), 1
+                ),
+                "camera_moved_px": round(camera, 1),
+                "marker_moved_px": round(virtual, 1),
+                "held": bool(virtual < HELD_FRACTION * camera),
+            }
+        )
 
     error = (frames["marker_x"] - frames["target_x"]).to_numpy()
     fast = kept[np.abs(speed[kept]) > 1.0]
@@ -157,33 +163,58 @@ def main():
         "fit_residual_px": round(residual * px_per_degree, 2),
         "pan_speed_median_deg_s": round(float(np.median(np.abs(speed[kept]))), 2),
         "pan_speed_p95_deg_s": round(float(np.percentile(np.abs(speed[kept]), 95)), 2),
-        "typical_error_while_panning_px": round(float(np.median(np.abs(error[fast]))), 1) if len(fast) else None,
-        "largest_error_while_panning_px": round(float(np.nanmax(np.abs(error[valid]))), 1),
+        "typical_error_while_panning_px": (
+            round(float(np.median(np.abs(error[fast]))), 1) if len(fast) else None
+        ),
+        "largest_error_while_panning_px": round(
+            float(np.nanmax(np.abs(error[valid]))), 1
+        ),
         "lost_tracking": lost_periods,
     }
     cc.save_json(p["delay"], result)
-    print(f"  delay {value:.0f} ms +/- {spread * 1000:.0f} (limit {limit:g}): {result['verdict']}")
-    print(f"  error while panning: typical {result['typical_error_while_panning_px']} px, "
-          f"largest {result['largest_error_while_panning_px']} px, "
-          f"median speed {result['pan_speed_median_deg_s']} deg/s")
+    print(
+        f"  delay {value:.0f} ms +/- {spread * 1000:.0f} (limit {limit:g}): {result['verdict']}"
+    )
+    print(
+        f"  error while panning: typical {result['typical_error_while_panning_px']} px, "
+        f"largest {result['largest_error_while_panning_px']} px, "
+        f"median speed {result['pan_speed_median_deg_s']} deg/s"
+    )
     for event in lost_periods:
         kind = "marker held still" if event["held"] else "large error"
-        print(f"  lost tracking at {event['start_s']} s for {event['duration_s']} s, "
-              f"up to {event['largest_error_px']} px ({kind})")
+        print(
+            f"  lost tracking at {event['start_s']} s for {event['duration_s']} s, "
+            f"up to {event['largest_error_px']} px ({kind})"
+        )
 
     fig, axes = vc.new_figure(rows=2, height=6.4, sharex=True)
     plotted = np.where(good, error, np.nan)
-    axes[0].plot(t, np.where(good, frames["target_x"], np.nan), color=vc.COLOURS["b"], linewidth=2,
-                 label="Where the marker should be (from the real board)")
-    axes[0].plot(t, np.where(good, frames["marker_x"], np.nan), color=vc.COLOURS["a"], linewidth=2,
-                 label="Virtual marker")
+    axes[0].plot(
+        t,
+        np.where(good, frames["target_x"], np.nan),
+        color=vc.COLOURS["b"],
+        linewidth=2,
+        label="Where the marker should be (from the real board)",
+    )
+    axes[0].plot(
+        t,
+        np.where(good, frames["marker_x"], np.nan),
+        color=vc.COLOURS["a"],
+        linewidth=2,
+        label="Virtual marker",
+    )
     axes[0].set_title("Horizontal position while panning")
     axes[0].set_ylabel("Position (px)")
     axes[0].legend(loc="best")
     axes[1].plot(t, plotted, color=vc.COLOURS["a"], linewidth=2)
     for number, event in enumerate(lost_periods):
-        axes[1].axvspan(event["start_s"], event["start_s"] + event["duration_s"], color="#d1d1d1",
-                        linewidth=0, label="Lost tracking" if number == 0 else None)
+        axes[1].axvspan(
+            event["start_s"],
+            event["start_s"] + event["duration_s"],
+            color="#d1d1d1",
+            linewidth=0,
+            label="Lost tracking" if number == 0 else None,
+        )
     if lost_periods:
         axes[1].legend(loc="best")
     axes[1].set_title(f"Error of the virtual marker (delay {value:.0f} ms)")
@@ -194,11 +225,23 @@ def main():
     fig, ax = vc.new_figure(height=4.8)
     pixels_s = speed[kept] * px_per_degree
     centred = error[kept] - np.median(error[kept])
-    ax.scatter(pixels_s, centred, s=14, color=vc.COLOURS["a"], alpha=0.35, linewidths=0,
-               label="Video frames")
+    ax.scatter(
+        pixels_s,
+        centred,
+        s=14,
+        color=vc.COLOURS["a"],
+        alpha=0.35,
+        linewidths=0,
+        label="Video frames",
+    )
     line = np.array([pixels_s.min(), pixels_s.max()])
-    ax.plot(line, -delay * line, color=vc.COLOURS["b"], linewidth=2,
-            label=f"Error caused by a delay of {value:.0f} ms")
+    ax.plot(
+        line,
+        -delay * line,
+        color=vc.COLOURS["b"],
+        linewidth=2,
+        label=f"Error caused by a delay of {value:.0f} ms",
+    )
     ax.set_title("A delayed marker is further off the faster the camera pans")
     ax.set_xlabel("Movement of the real board in the image (px per second)")
     ax.set_ylabel("Error (px)")

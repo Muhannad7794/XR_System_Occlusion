@@ -45,6 +45,8 @@ LIMITS = {
     "trembling_px": 0.5,  # fast movement of the marker while the camera is still
     "delay_ms": 5.0,  # delay of the CG layer relative to the camera image
     "lens_error_px": 2.0,  # error change between the reference hold and other holds
+    "depth_delay_ms": 17.0,  # delay of the occlusion depth: half a frame at 30 fps
+    "edge_strip_px": 5.0,  # background visible beside a person standing still
 }
 
 # ---------------------------------------------------------------------------
@@ -75,6 +77,7 @@ def run_paths(run):
         "stillness": os.path.join(json_out, "stillness.json"),
         "delay": os.path.join(json_out, "delay.json"),
         "lens": os.path.join(json_out, "lens.json"),
+        "occlusion": os.path.join(json_out, "occlusion.json"),
         "runs": os.path.join(out, "runs.csv"),
         "compare_plots": os.path.join(data, "plots", "validation"),
     }
@@ -94,7 +97,9 @@ def load_frames(run):
     p = run_paths(run)
     settings = cc.load_json(p["settings"], "detect_markers.py")
     if not os.path.isfile(p["frames"]):
-        raise SystemExit(f"[ERROR] Missing file: {p['frames']}. Run detect_markers.py first.")
+        raise SystemExit(
+            f"[ERROR] Missing file: {p['frames']}. Run detect_markers.py first."
+        )
     return pd.read_csv(p["frames"]), settings
 
 
@@ -166,7 +171,9 @@ def find_holds(frames, fps):
 def usable(frames):
     """Frames with both objects detected that are not repeats."""
     return (
-        frames["marker_x"].notna() & frames["target_x"].notna() & ~frames["repeated"].astype(bool)
+        frames["marker_x"].notna()
+        & frames["target_x"].notna()
+        & ~frames["repeated"].astype(bool)
     ).to_numpy()
 
 
@@ -209,7 +216,9 @@ def new_figure(rows=1, height=4.2, cols=1, **kwargs):
             "legend.frameon": False,
         }
     )
-    return plt.subplots(rows, cols, figsize=(10, height), layout="constrained", **kwargs)
+    return plt.subplots(
+        rows, cols, figsize=(10, height), layout="constrained", **kwargs
+    )
 
 
 def save_figure(fig, folder, name):

@@ -27,7 +27,9 @@ MIN_SPREAD_PX = 200.0
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Error across the image in still periods.")
+    parser = argparse.ArgumentParser(
+        description="Error across the image in still periods."
+    )
     parser.add_argument("--run", required=True)
     args = parser.parse_args()
     p = vc.run_paths(args.run)
@@ -44,19 +46,31 @@ def main():
 
     holds = []
     for start_s, end_s in settings["holds_s"]:
-        part = frames.iloc[int(start_s * fps):int(end_s * fps)]
+        part = frames.iloc[int(start_s * fps) : int(end_s * fps)]
         part = part[good[part.index]]
         if len(part) < 0.5 * vc.MIN_HOLD_S * fps:
             continue
         middle = part.median(numeric_only=True)
-        holds.append({
-            "start_s": start_s,
-            "end_s": end_s,
-            "marker_x": middle["marker_x"],
-            "from_centre_px": middle["marker_x"] - K[0, 2],
-            "visible": np.array([middle["marker_x"] - middle["seen_x"], middle["marker_y"] - middle["seen_y"]]),
-            "undistorted": np.array([middle["marker_x"] - middle["target_x"], middle["marker_y"] - middle["target_y"]]),
-        })
+        holds.append(
+            {
+                "start_s": start_s,
+                "end_s": end_s,
+                "marker_x": middle["marker_x"],
+                "from_centre_px": middle["marker_x"] - K[0, 2],
+                "visible": np.array(
+                    [
+                        middle["marker_x"] - middle["seen_x"],
+                        middle["marker_y"] - middle["seen_y"],
+                    ]
+                ),
+                "undistorted": np.array(
+                    [
+                        middle["marker_x"] - middle["target_x"],
+                        middle["marker_y"] - middle["target_y"],
+                    ]
+                ),
+            }
+        )
     if len(holds) < 2:
         print("  only one still period in this run: lens error not evaluated")
         return
@@ -79,36 +93,64 @@ def main():
 
     positions = [r["marker_from_centre_px"] for r in rows]
     spread = max(positions) - min(positions)
-    returns = [r for r in rows[1:]
-               if abs(r["marker_from_centre_px"] - rows[0]["marker_from_centre_px"]) < RETURN_DISTANCE_PX]
+    returns = [
+        r
+        for r in rows[1:]
+        if abs(r["marker_from_centre_px"] - rows[0]["marker_from_centre_px"])
+        < RETURN_DISTANCE_PX
+    ]
     enough = spread >= MIN_SPREAD_PX
     worst = max(rows, key=lambda r: r["visible_error_px"])
     limit = vc.LIMITS["lens_error_px"]
     result = {
         "largest_visible_error_px": worst["visible_error_px"] if enough else None,
-        "largest_error_without_distortion_px": max(r["undistorted_error_px"] for r in rows) if enough else None,
+        "largest_error_without_distortion_px": (
+            max(r["undistorted_error_px"] for r in rows) if enough else None
+        ),
         "limit_px": limit,
-        "verdict": vc.verdict(worst["visible_error_px"], limit) if enough else "not evaluated",
-        "drift_after_return_px": returns[-1]["undistorted_error_px"] if returns else None,
+        "verdict": (
+            vc.verdict(worst["visible_error_px"], limit) if enough else "not evaluated"
+        ),
+        "drift_after_return_px": (
+            returns[-1]["undistorted_error_px"] if returns else None
+        ),
         "holds": rows,
     }
     cc.save_json(p["lens"], result)
     for row in rows:
-        print(f"  {row['start_s']:6.1f} s | marker {row['marker_from_centre_px']:+7.0f} px from centre | "
-              f"visible {row['visible_error_px']:5.2f} px | without distortion {row['undistorted_error_px']:5.2f} px")
+        print(
+            f"  {row['start_s']:6.1f} s | marker {row['marker_from_centre_px']:+7.0f} px from centre | "
+            f"visible {row['visible_error_px']:5.2f} px | without distortion {row['undistorted_error_px']:5.2f} px"
+        )
     if enough:
-        print(f"  largest visible error {worst['visible_error_px']:.2f} px (limit {limit:g}): {result['verdict']}")
+        print(
+            f"  largest visible error {worst['visible_error_px']:.2f} px (limit {limit:g}): {result['verdict']}"
+        )
     else:
-        print(f"  still periods are only {spread:.0f} px apart: lens error not evaluated")
+        print(
+            f"  still periods are only {spread:.0f} px apart: lens error not evaluated"
+        )
     if returns:
-        print(f"  drift after returning to the start: {result['drift_after_return_px']:.2f} px")
+        print(
+            f"  drift after returning to the start: {result['drift_after_return_px']:.2f} px"
+        )
 
     if enough:
         fig, ax = vc.new_figure(height=4.8)
-        for name, colour, label in (("visible", "a", "Visible in the composite"),
-                                    ("undistorted", "b", "Left after removing lens distortion")):
-            ax.scatter(positions, [r[f"{name}_error_px"] for r in rows], s=70, color=vc.COLOURS[colour],
-                       edgecolors="white", linewidths=1.5, label=label, zorder=3)
+        for name, colour, label in (
+            ("visible", "a", "Visible in the composite"),
+            ("undistorted", "b", "Left after removing lens distortion"),
+        ):
+            ax.scatter(
+                positions,
+                [r[f"{name}_error_px"] for r in rows],
+                s=70,
+                color=vc.COLOURS[colour],
+                edgecolors="white",
+                linewidths=1.5,
+                label=label,
+                zorder=3,
+            )
         vc.limit_line(ax, limit, f"Limit {limit:g} px")
         ax.set_ylim(bottom=0)
         half = settings["video_size"][0] / 2

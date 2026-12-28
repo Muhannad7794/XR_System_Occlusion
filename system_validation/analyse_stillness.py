@@ -38,7 +38,7 @@ def main():
 
     holds = []
     for start_s, end_s in settings["holds_s"]:
-        part = frames.iloc[int(start_s * fps):int(end_s * fps)]
+        part = frames.iloc[int(start_s * fps) : int(end_s * fps)]
         part = part[good[part.index]]
         if len(part) < vc.MIN_HOLD_S * fps:
             continue
@@ -46,7 +46,9 @@ def main():
         for axis in ("x", "y"):
             marker = trembling(part[f"marker_{axis}"].to_numpy(), window)
             floor = trembling(part[f"board_{axis}"].to_numpy(), window)
-            entry[f"trembling_{axis}_px"] = round(float(np.sqrt(max(0.0, marker**2 - floor**2))), 4)
+            entry[f"trembling_{axis}_px"] = round(
+                float(np.sqrt(max(0.0, marker**2 - floor**2))), 4
+            )
             entry[f"measurement_noise_{axis}_px"] = round(floor, 4)
             slow = vc.moving_average(part[f"marker_{axis}"].to_numpy(), 0.5 * fps)
             entry[f"wander_{axis}_px"] = round(float(np.ptp(slow)), 3)
@@ -65,18 +67,32 @@ def main():
         "holds": holds,
     }
     cc.save_json(p["stillness"], result)
-    print(f"  trembling {value:.3f} px (limit {result['limit_px']:g}): {result['verdict']}")
-    print(f"  wander    {result['wander_px']:.2f} px over {longest['end_s'] - longest['start_s']:.1f} s")
+    print(
+        f"  trembling {value:.3f} px (limit {result['limit_px']:g}): {result['verdict']}"
+    )
+    print(
+        f"  wander    {result['wander_px']:.2f} px over {longest['end_s'] - longest['start_s']:.1f} s"
+    )
 
-    part = frames.iloc[int(longest["start_s"] * fps):int(longest["end_s"] * fps)]
+    part = frames.iloc[int(longest["start_s"] * fps) : int(longest["end_s"] * fps)]
     part = part[good[part.index]]
     fig, axes = vc.new_figure(rows=2, height=5.6, sharex=True, sharey=True)
     for ax, axis, name in zip(axes, ("x", "y"), ("Horizontal", "Vertical")):
         marker, board = part[f"marker_{axis}"], part[f"board_{axis}"]
-        ax.plot(part["time_s"], marker - marker.mean(), color=vc.COLOURS["a"], linewidth=2,
-                label="Virtual marker")
-        ax.plot(part["time_s"], board - board.mean(), color=vc.COLOURS["b"], linewidth=2,
-                label="Real board")
+        ax.plot(
+            part["time_s"],
+            marker - marker.mean(),
+            color=vc.COLOURS["a"],
+            linewidth=2,
+            label="Virtual marker",
+        )
+        ax.plot(
+            part["time_s"],
+            board - board.mean(),
+            color=vc.COLOURS["b"],
+            linewidth=2,
+            label="Real board",
+        )
         ax.set_title(f"{name} movement while the camera is still")
         ax.set_ylabel("Position change (px)")
     low, high = axes[0].get_ylim()

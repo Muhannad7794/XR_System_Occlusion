@@ -53,7 +53,7 @@
 │   ├── json_output/validation/
 │   │   ├── runs.csv                             # One row per run
 │   │   └── <run>/                               # settings.json, frames.csv, stillness.json,
-│   │                                            #   delay.json, lens.json
+│   │                                            #   delay.json, lens.json, occlusion.json
 │   ├── plots/validation/
 │   │   ├── comparison.png                       # Results of the compared runs against the limits
 │   │   └── <run>/
@@ -61,7 +61,9 @@
 │   │       ├── stillness.png                    # Movement while the camera is still
 │   │       ├── delay_over_time.png              # Marker and target position, and the error
 │   │       ├── delay_against_speed.png          # Error against pan speed
-│   │       └── lens_error.png                   # Error in each still period across the image
+│   │       ├── lens_error.png                   # Error in each still period across the image
+│   │       ├── occlusion_delay.png              # Occlusion test: strip width and depth delay
+│   │       └── occlusion_largest_strip.jpg      # Occlusion test: frame with the widest strip
 │   │
 │   ├── txt_output/<dataset_name>/
 │   │   └── mapping_comparison.txt               # Frames changed by the smoothing
@@ -138,6 +140,7 @@
 │   ├── analyse_stillness.py                     # Step 2: trembling and slow movement while still
 │   ├── analyse_delay.py                         # Step 3: delay and lost tracking while panning
 │   ├── analyse_lens.py                          # Step 4: error across the image, drift after return
+│   ├── analyse_occlusion.py                     # Occlusion test: strip beside the person, depth delay
 │   └── compare_runs.py                          # Step 5: runs.csv and comparison.png
 │
 ├── run_extract.sh                               # ./run_extract.sh <dataset> [options]
@@ -147,7 +150,7 @@
 ├── run_filtering.sh                             # ./run_filtering.sh <dataset> [--joint J --axis A]
 ├── run_occlusion.sh                             # ./run_occlusion.sh <dataset> [options]
 ├── run_validation.sh                            # ./run_validation.sh <run> [--calibration DATASET]
-│                                                #   [--set KEY=VALUE] | --compare [run ...]
+│                                                #   [--set KEY=VALUE] [--occlusion] | --compare [run ...]
 ├── collect_readme_assets.sh                     # Copies README figures from data/plots/ to docs/assets/
 │
 ├── docker-compose.yml                           # Services extract, sync, align, filter, occlusion,

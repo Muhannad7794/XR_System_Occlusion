@@ -1,5 +1,6 @@
-run,set_offset_s,set_smoothing,set_zed_sdk,delay_ms,delay_uncertainty_ms,pan_speed_median_deg_s,typical_error_px,lost_tracking_count,lost_tracking_s,trembling_px,wander_px,visible_error_px,drift_after_return_px,repeated_frames_percent,set_plate_delay_frames
-test_03_edges,0,off,5.2,10.0,10.9,1.66,1.2,0,0.0,0.0136,0.872,18.26,5.64,3.0,
-trial1_offset33_smoothing-on,0.033,one_euro,5.2,185.0,22.5,2.41,19.8,1,1.4,0.0315,0.495,,3.98,1.7,1
-trial2_offset0_smoothing-on,0,one_euro,5.2,150.0,40.8,2.78,17.9,1,3.3,0.0318,0.625,,,0.2,1
-trial3_offset0_smoothing-off,0,off,5.2,5.0,14.1,3.42,4.2,0,0.0,0.0363,0.8,,5.12,10.5,1
+run,set_offset_s,set_smoothing,set_zed_sdk,delay_ms,delay_uncertainty_ms,pan_speed_median_deg_s,typical_error_px,lost_tracking_count,lost_tracking_s,trembling_px,wander_px,visible_error_px,drift_after_return_px,depth_delay_median_ms,depth_delay_high_ms,edge_strip_px,strip_largest_px,repeated_frames_percent,set_plate_delay_frames
+test_03_edges,0,off,5.2,10.0,10.9,1.66,1.2,0.0,0.0,0.0136,0.872,18.26,5.64,,,,,3.0,
+test_04_walkPast,0,off,5.2,,,,,,,,,,,6.8,29.3,3.0,86.0,14.0,
+trial1_offset33_smoothing-on,0.033,one_euro,5.2,185.0,22.5,2.41,19.8,1.0,1.4,0.0315,0.495,,3.98,,,,,1.7,1
+trial2_offset0_smoothing-on,0,one_euro,5.2,150.0,40.8,2.78,17.9,1.0,3.3,0.0318,0.625,,,,,,,0.2,1
+trial3_offset0_smoothing-off,0,off,5.2,5.0,14.1,3.42,4.2,0.0,0.0,0.0363,0.8,,5.12,,,,,10.5,1

@@ -11,7 +11,7 @@ The real-time side lives in [`XR_System_runtime`](https://github.com/Muhannad779
 | **Spatial alignment** | Where is the plate camera relative to the ZED, and what are its lens properties? | Calibration values for Unreal Engine, with validation |
 | **Kinematics** | How noisy is the ZED skeleton, and how well does the 1 Euro filter clean it? | Filtered joint trajectories, movement metrics |
 | **Occlusion refinement** | Which ZED depth pixels are unreliable, and where? | Confidence-gating statistics and maps |
-| **System validation** | How far off is the CG in the final live image, and why? | Delay, trembling, lens error and drift per run, compared between runs |
+| **System validation** | How far off is the CG in the final live image, and why? | Delay, trembling, lens error, drift and occlusion error per run, compared between runs |
 
 Every service runs inside the same GPU Docker image and writes its plots to `data/plots/<dataset>/` (system validation: `data/plots/validation/<run>/`). The figures in this README are examples of those plots, with an explanation of how to read each one.
 
@@ -683,6 +683,7 @@ The removed pixels concentrate on silhouette edges, in the gaps between the arms
 
 ```bash
 docker compose run --rm validate ./run_validation.sh <run> [--calibration DATASET] [--set KEY=VALUE ...] [--skip-detection]
+docker compose run --rm validate ./run_validation.sh <run> --occlusion [--set KEY=VALUE ...]
 docker compose run --rm validate ./run_validation.sh --compare [run ...]
 ```
 
@@ -710,6 +711,7 @@ The marker's place next to the board is taken from the first still period of the
 | 3 | `analyse_delay.py` | How late is the CG layer, and does the tracking get lost? |
 | 4 | `analyse_lens.py` | How does the error change across the image, and how much of it is lens distortion? |
 | 5 | `compare_runs.py` | What changed between runs? |
+| Occlusion test | `analyse_occlusion.py` | How late is the depth, and how clean is the edge of the cut-out? (7.3) |
 
 ### 7.2 Recording a run
 
@@ -729,17 +731,28 @@ docker compose run --rm validate ./run_validation.sh test_03_edges \
 
 `--calibration` names the dataset whose spatial calibration describes the plate lens (default `dataset_06`). `--skip-detection` reuses the detections and repeats only the analysis.
 
-### 7.3 Acceptance limits
+### 7.3 Occlusion test
+
+This test uses its own recording: a person walks between the camera and a **plain, coloured CG plane**. No board or marker is needed. The occlusion cuts a hole into the plane where the ZED sees the person. When the hole does not match the person, the real background becomes visible as a **strip** between the plane and the person.
+
+- **Strip while standing still:** the edge error of the cut-out.
+- **Strip while walking:** the same, plus the distance walked during the delay between the depth and the camera image. The delay is the extra width divided by the walking speed in the image.
+
+Recording: the camera stays on the tripod, the first second shows the scene without the person, and the person wears dark clothes in front of a light, colourless pattern that extends above the plane. Walk in both directions, slowly and at normal speed, and stand still in front of the plane for at least two seconds.
+
+### 7.4 Acceptance limits
 
 | Quantity | Limit | Reason |
 |---|---|---|
 | Trembling while still | 0.5 px | Hard to see at 1080p |
 | Delay of the CG layer | 5 ms | About 2 px of error in a slow pan (10°/s) and 5 px in a fast one (30°/s) |
 | Error across the image, camera still | 2 px | The calibration itself is accurate to about 1.2 px (3.7) |
+| Depth delay of the occlusion | 17 ms | Half a frame: the best that choosing the nearest depth frame can reach at 30 fps |
+| Background strip, person still | 5 px | Provisional, set before the first measurement |
 
 These are engineering targets of this project, not a published standard. They are defined in one place, `LIMITS` in `system_validation/validation_common.py`. A result is **borderline** when its uncertainty reaches across the limit.
 
-### 7.4 Results — baseline, December 2026
+### 7.5 Results — baseline, December 2026
 
 ZED SDK 5.2, plate delay 1 frame, pinhole CG cameras (no lens distortion). *Smoothing* is the 1 Euro Filter on the camera pose with `FcMin` 0.5, `Beta` 0.05, `DCutoff` 1.0 on all axes; *offset* is the LiveLink source offset.
 
@@ -766,13 +779,27 @@ Error with the camera still, `test_03_edges`:
 - **Lens distortion is the largest error.** At the edge, correcting it would reduce the error from 18.3 px to about 2 px. This confirms, in the live image, the distortion that Phase 3 predicts for the pinhole runtime.
 - **The tracking drifts.** After the camera returned to its starting position the marker was 5.6 px off, and it kept moving slowly while the camera stood still. Neither smoothing nor a lens correction removes this.
 
-### 7.5 Plots
+Occlusion, `test_04_walkPast` (13 walks past the camera):
+
+| Quantity | Result | Limit |
+|---|---|---|
+| Background strip, person still | 3 px | 5 px: pass |
+| Depth delay, typical walk | 7 ms | |
+| Depth delay, high end (90th percentile of the walks) | **29 ms** | 17 ms: fail |
+| Widest strip | **86 px** | |
+
+- **The edge is good when the person stands still.** The remaining error is timing.
+- **The depth delay is not constant.** It varies between walks from 0 to about one frame (33 ms). A fixed plate delay cannot correct a changing delay; the depth frame has to be chosen by its capture time.
+- **Walks to the right show more delay than walks to the left.** A pure delay would be equal in both directions, so part of the error may depend on the side of the person. The cause is not known yet.
+- **The widest strip is a short stall:** for a few frames the depth was about three frames late.
+
+### 7.6 Plots
 
 **Comparison of runs** — `validation/comparison.png`
 
 ![Comparison of validation runs](docs/assets/validation/comparison.png)
 
-> Each result for every run, with its limit as a dashed line. Bars that end left of the line pass. "Not measured" means that the recording did not contain the movement that the test needs.
+> Each result for every run, with its limit as a dashed line. Bars that end left of the line pass. Each panel lists only the runs in which that quantity was measured.
 
 **Error over time** — `validation/<run>/delay_over_time.png`
 
@@ -796,20 +823,26 @@ Error with the camera still, `test_03_edges`:
 
 > The error in each still period against the marker's position in the image. Blue: what the viewer sees. Orange: what would remain after a perfect distortion correction. A blue series that grows towards the edge while the orange one stays low is lens distortion. Orange points away from zero are tracking drift, placement or calibration error.
 
+**Occlusion delay** — `validation/<run>/occlusion_delay.png`
+
+![Occlusion strip and depth delay](docs/assets/validation/occlusion_delay.png)
+
+> Top: the width of the background strip in every frame against the walking speed. Dots along the bottom are frames in which the depth fits; dots near the orange line are one frame late, and dots above it are later still. Bottom: the median delay of each walk.
+
 **Movement while still** — `validation/<run>/stillness.png`
 
 ![Movement while still](docs/assets/validation/stillness.png)
 
 > The position of the virtual marker (blue) and the real board (orange) while the camera does not move. Fast movement is trembling. Slow movement is tracking drift, which smoothing does not remove.
 
-### 7.6 Limits
+### 7.7 Limits
 
 - The service measures the **total** error. The share of one component is found by changing only that component between two runs.
 - The delay of an adaptive filter depends on speed: the 1 Euro Filter delays slow movement more than fast movement. The value is an effective delay at the pan speed of the run, which is stored with it.
 - The uncertainty of the delay is larger than its 5 ms limit in these runs, so values near the limit cannot be separated from it.
 - Drift over time also contributes to the error between still periods.
 - Repeated video frames are detected and left out. A dropped frame in the recording does not change the measured position error, but a pause in the video is not evidence of a tracking stall. Frame delivery of the ZED is tested on the Jetson with `diagnostics/grab_test.py` in the rig repository.
-- Occlusion (depth delay and edge quality) is not measured by this service yet.
+- The occlusion test sees only a strip that opens beside the person. On the other side the CG plane covers part of the person, which has the same cause but is not measured. Depth that arrives too early is not detected either.
 
 ---
 
@@ -865,9 +898,9 @@ Error with the camera still, `test_03_edges`:
 | `data/raw/validation/<run>.mp4` | Recording of the final composite (input) |
 | `data/json_output/validation/<run>/settings.json` | Runtime settings, video, board and still periods of the run |
 | `data/json_output/validation/<run>/frames.csv` | Board, marker and target position in every frame |
-| `data/json_output/validation/<run>/stillness.json`, `delay.json`, `lens.json` | Results, limits and verdicts |
+| `data/json_output/validation/<run>/stillness.json`, `delay.json`, `lens.json`, `occlusion.json` | Results, limits and verdicts |
 | `data/json_output/validation/runs.csv` | One row per run |
-| `data/plots/validation/<run>/` | `composite_frame.jpg`, `stillness.png`, `delay_over_time.png`, `delay_against_speed.png`, `lens_error.png` |
+| `data/plots/validation/<run>/` | `composite_frame.jpg`, `stillness.png`, `delay_over_time.png`, `delay_against_speed.png`, `lens_error.png`, `occlusion_delay.png`, `occlusion_largest_strip.jpg` |
 | `data/plots/validation/comparison.png` | The compared runs |
 
 ### README figures
@@ -882,8 +915,8 @@ Error with the camera still, `test_03_edges`:
 The validation figures are refreshed separately, because they come from several runs:
 
 ```bash
-./collect_readme_assets.sh --validation [run with smoothing on] [run with smoothing off] [run with holds]
-# default: --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges
+./collect_readme_assets.sh --validation [run with smoothing on] [run with smoothing off] [run with holds] [occlusion run]
+# default: --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges test_04_walkPast
 ```
 
 This also copies `runs.csv` to `docs/assets/validation/`, so the numbers behind the figures are under version control.

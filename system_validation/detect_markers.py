@@ -38,12 +38,22 @@ from validation_common import cc
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description="Detect board and virtual marker.")
-    parser.add_argument("--run", required=True, help="Name of the recording, without extension.")
-    parser.add_argument("--calibration", required=True,
-                        help="Dataset whose spatial calibration holds the plate lens.")
+    parser.add_argument(
+        "--run", required=True, help="Name of the recording, without extension."
+    )
+    parser.add_argument(
+        "--calibration",
+        required=True,
+        help="Dataset whose spatial calibration holds the plate lens.",
+    )
     parser.add_argument("--marker-id", type=int, default=vc.VIRTUAL_MARKER_ID)
-    parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
-                        help="Runtime setting to store with the run. Repeatable.")
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Runtime setting to store with the run. Repeatable.",
+    )
     return parser.parse_args()
 
 
@@ -94,24 +104,38 @@ def save_annotated_frame(video, index, H, K, D, frames, folder):
         print("  [WARN] The annotated frame could not be read from the video")
         return
     width, height = cc.BOARD_COLS * cc.SQUARE_LENGTH, cc.BOARD_ROWS * cc.SQUARE_LENGTH
-    outline = np.array([
-        vc.distort_pixels(vc.apply_homography(H[None], corner), K, D)[0]
-        for corner in ((0, 0), (width, 0), (width, height), (0, height))
-    ])
+    outline = np.array(
+        [
+            vc.distort_pixels(vc.apply_homography(H[None], corner), K, D)[0]
+            for corner in ((0, 0), (width, 0), (width, height), (0, height))
+        ]
+    )
     row = frames.iloc[index]
     half = row["marker_side_px"] / 2
     marker = np.array([[row["marker_x"], row["marker_y"]]]) + half * np.array(
         [[-1, -1], [1, -1], [1, 1], [-1, 1]]
     )
-    for points, colour, text in ((outline, (48, 114, 244), "Real board"),
-                                 (marker, (224, 125, 37), "Virtual marker")):
+    for points, colour, text in (
+        (outline, (48, 114, 244), "Real board"),
+        (marker, (224, 125, 37), "Virtual marker"),
+    ):
         margin = points + 14 * np.sign(points - points.mean(axis=0))
-        cv2.polylines(image, [np.round(margin).astype(np.int32)], True, colour, 4, cv2.LINE_AA)
+        cv2.polylines(
+            image, [np.round(margin).astype(np.int32)], True, colour, 4, cv2.LINE_AA
+        )
         x, y = np.round(margin.min(axis=0)).astype(int)
         (w, h), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
         cv2.rectangle(image, (x - 2, y - h - 18), (x + w + 14, y), colour, -1)
-        cv2.putText(image, text, (x + 6, y - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
-                    (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.putText(
+            image,
+            text,
+            (x + 6, y - 9),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.9,
+            (255, 255, 255),
+            2,
+            cv2.LINE_AA,
+        )
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "composite_frame.jpg")
     cv2.imwrite(path, image, [cv2.IMWRITE_JPEG_QUALITY, 88])
@@ -145,10 +169,15 @@ def main():
     capture = cv2.VideoCapture(video)
     fps = capture.get(cv2.CAP_PROP_FPS)
     total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
-    size = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    size = (
+        int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
+        int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+    )
     if not fps or fps <= 0:
         raise SystemExit(f"[ERROR] Cannot read the frame rate of {video}")
-    print(f"  video {os.path.basename(video)}: {size[0]}x{size[1]}, {fps:g} fps, about {total} frames")
+    print(
+        f"  video {os.path.basename(video)}: {size[0]}x{size[1]}, {fps:g} fps, about {total} frames"
+    )
 
     rows, homographies, previous = [], [], None
     while True:
@@ -156,10 +185,14 @@ def main():
         if not ok:
             break
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        change = np.inf if previous is None else float(cv2.absdiff(gray, previous).mean())
+        change = (
+            np.inf if previous is None else float(cv2.absdiff(gray, previous).mean())
+        )
         previous = gray
 
-        marker = pick_virtual_marker(*marker_detector.detectMarkers(gray)[:2], args.marker_id)
+        marker = pick_virtual_marker(
+            *marker_detector.detectMarkers(gray)[:2], args.marker_id
+        )
         corners, ids = board_detector.detectBoard(gray)[:2]
         count = 0 if ids is None else len(ids)
         H = np.full((3, 3), np.nan)
@@ -171,15 +204,17 @@ def main():
                 H = fitted
         homographies.append(H)
         centre = quad_centre(marker) if marker is not None else (np.nan, np.nan)
-        rows.append({
-            "frame": len(rows),
-            "time_s": len(rows) / fps,
-            "repeated": change < vc.REPEAT_DIFFERENCE,
-            "board_corners": count,
-            "marker_x": centre[0],
-            "marker_y": centre[1],
-            "marker_side_px": side_length(marker) if marker is not None else np.nan,
-        })
+        rows.append(
+            {
+                "frame": len(rows),
+                "time_s": len(rows) / fps,
+                "repeated": change < vc.REPEAT_DIFFERENCE,
+                "board_corners": count,
+                "marker_x": centre[0],
+                "marker_y": centre[1],
+                "marker_side_px": side_length(marker) if marker is not None else np.nan,
+            }
+        )
         if len(rows) % 300 == 0:
             print(f"  {len(rows)}/{total} frames")
     capture.release()
@@ -190,19 +225,26 @@ def main():
     H = np.array(homographies)
     frames[["board_x", "board_y"]] = vc.apply_homography(H, board_centre)
     if frames["board_x"].notna().sum() < fps:
-        raise SystemExit("[ERROR] The board was found in less than one second of video.")
+        raise SystemExit(
+            "[ERROR] The board was found in less than one second of video."
+        )
 
     holds = vc.find_holds(frames, fps)
     both = (frames["marker_x"].notna() & frames["board_x"].notna()).to_numpy()
-    holds = [h for h in holds if both[h[0]:h[1]].mean() > 0.8]
+    holds = [h for h in holds if both[h[0] : h[1]].mean() > 0.8]
     if not holds:
-        raise SystemExit("[ERROR] No still period with both objects visible. "
-                         f"Start the recording with at least {vc.MIN_HOLD_S + 1:g} s of standing still.")
+        raise SystemExit(
+            "[ERROR] No still period with both objects visible. "
+            f"Start the recording with at least {vc.MIN_HOLD_S + 1:g} s of standing still."
+        )
     first, last = holds[0]
-    place = np.array([
-        np.linalg.solve(H[i], [frames["marker_x"][i], frames["marker_y"][i], 1.0])
-        for i in range(first, last) if both[i]
-    ])
+    place = np.array(
+        [
+            np.linalg.solve(H[i], [frames["marker_x"][i], frames["marker_y"][i], 1.0])
+            for i in range(first, last)
+            if both[i]
+        ]
+    )
     place = np.median(place[:, :2] / place[:, 2:], axis=0)
 
     target = vc.apply_homography(H, place)
@@ -214,26 +256,31 @@ def main():
     frames.round(4).to_csv(p["frames"], index=False)
     offset = place - board_centre
     repeated = int(frames["repeated"].sum())
-    cc.save_json(p["settings"], {
-        "run": args.run,
-        "analysed": datetime.now().isoformat(timespec="seconds"),
-        "video": os.path.basename(video),
-        "video_size": list(size),
-        "fps": fps,
-        "calibration_dataset": args.calibration,
-        "plate_camera_matrix": K.tolist(),
-        "runtime_settings": settings,
-        "board": cc.board_definition(),
-        "virtual_marker_id": args.marker_id,
-        "marker_offset_from_board_centre_m": offset.round(4).tolist(),
-        "holds_s": [[round(a / fps, 2), round(b / fps, 2)] for a, b in holds],
-        "frames": len(frames),
-        "repeated_frames": repeated,
-        "frames_with_board": int(frames["board_x"].notna().sum()),
-        "frames_with_marker": int(frames["marker_x"].notna().sum()),
-    })
-    print(f"  board in {frames['board_x'].notna().mean():.1%} of frames, "
-          f"marker in {frames['marker_x'].notna().mean():.1%}, repeated {repeated / len(frames):.1%}")
+    cc.save_json(
+        p["settings"],
+        {
+            "run": args.run,
+            "analysed": datetime.now().isoformat(timespec="seconds"),
+            "video": os.path.basename(video),
+            "video_size": list(size),
+            "fps": fps,
+            "calibration_dataset": args.calibration,
+            "plate_camera_matrix": K.tolist(),
+            "runtime_settings": settings,
+            "board": cc.board_definition(),
+            "virtual_marker_id": args.marker_id,
+            "marker_offset_from_board_centre_m": offset.round(4).tolist(),
+            "holds_s": [[round(a / fps, 2), round(b / fps, 2)] for a, b in holds],
+            "frames": len(frames),
+            "repeated_frames": repeated,
+            "frames_with_board": int(frames["board_x"].notna().sum()),
+            "frames_with_marker": int(frames["marker_x"].notna().sum()),
+        },
+    )
+    print(
+        f"  board in {frames['board_x'].notna().mean():.1%} of frames, "
+        f"marker in {frames['marker_x'].notna().mean():.1%}, repeated {repeated / len(frames):.1%}"
+    )
     print(f"  {len(holds)} still periods found")
     seen_both = [i for i in range(first, last) if both[i]]
     index = seen_both[len(seen_both) // 2]
