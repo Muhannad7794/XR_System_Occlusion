@@ -139,7 +139,7 @@ def fill_gaps(t, values, valid):
 
 def moving_average(values, window):
     """Centred moving average with shortened windows at both ends."""
-    window = max(1, int(window))
+    window = max(1, min(int(window), len(values)))
     kernel = np.ones(window)
     return np.convolve(values, kernel, "same") / np.convolve(
         np.ones(len(values)), kernel, "same"
