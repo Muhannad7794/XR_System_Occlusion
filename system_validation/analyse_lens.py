@@ -102,6 +102,8 @@ def main():
     enough = spread >= MIN_SPREAD_PX
     worst = max(rows, key=lambda r: r["visible_error_px"])
     limit = vc.LIMITS["lens_error_px"]
+    corrected = vc.expected_position(settings) == "seen"
+    drift = "visible" if corrected else "undistorted"
     result = {
         "largest_visible_error_px": worst["visible_error_px"] if enough else None,
         "largest_error_without_distortion_px": (
@@ -112,7 +114,7 @@ def main():
             vc.verdict(worst["visible_error_px"], limit) if enough else "not evaluated"
         ),
         "drift_after_return_px": (
-            returns[-1]["undistorted_error_px"] if returns else None
+            returns[-1][f"{drift}_error_px"] if returns else None
         ),
         "holds": rows,
     }
@@ -120,7 +122,8 @@ def main():
     for row in rows:
         print(
             f"  {row['start_s']:6.1f} s | marker {row['marker_from_centre_px']:+7.0f} px from centre | "
-            f"visible {row['visible_error_px']:5.2f} px | without distortion {row['undistorted_error_px']:5.2f} px"
+            f"visible {row['visible_error_px']:5.2f} px"
+            + ("" if corrected else f" | without distortion {row['undistorted_error_px']:5.2f} px")
         )
     if enough:
         print(
@@ -141,6 +144,9 @@ def main():
             ("visible", "a", "Visible in the composite"),
             ("undistorted", "b", "Left after removing lens distortion"),
         ):
+            # The image is already corrected: only the visible error has a meaning.
+            if corrected and name == "undistorted":
+                continue
             ax.scatter(
                 positions,
                 [r[f"{name}_error_px"] for r in rows],

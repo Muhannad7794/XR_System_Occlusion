@@ -1,4 +1,4 @@
-/VP_AR_full_System
+/XR_System_Occlusion
 │
 ├── data/                                        # Not tracked by Git (recordings and every output)
 │   │
@@ -80,7 +80,7 @@
 │           │   ├── detection_timeline.png       # Corners found per frame, usable and still frames
 │           │   ├── plate_intrinsics_models.png  # Lens models, fitted and held-out error
 │           │   ├── plate_intrinsics_coverage.png # Plate corners used for the intrinsics
-│           │   ├── plate_runtime_displacement.png# Distortion left out by the pinhole runtime
+│           │   ├── plate_runtime_displacement.png# Displacement caused by the lens distortion
 │           │   ├── pair_selection_features.png  # Position, distance and tilt of selected pairs
 │           │   ├── reprojection_error_analysis.png # Error distribution, per-pair error and plate floor
 │           │   ├── error_vs_distance.png        # Error against board distance
@@ -130,9 +130,10 @@
 │   ├── one_euro_filter.py                       # 1 Euro Filter
 │   └── validate_kinematics.py                   # Filter validation and LMA expansiveness plots
 │
-├── occlusion_refinement/                        # Phase 6: offline validation of the depth gating
+├── occlusion_refinement/                        # Phase 6: offline validation of depth gating and edges
 │   ├── occlusion_pipeline.py                    # Refinement stages (confidence gating)
-│   └── validate_occlusion.py                    # Removal statistics, maps and sample figures
+│   ├── validate_occlusion.py                    # Removal statistics, maps and sample figures
+│   └── validate_edge.py                         # Edge test: cut-out after each step, one scene at rest
 │
 ├── system_validation/                           # Phase 7: error of the complete live system
 │   ├── validation_common.py                     # Limits, paths, geometry, still periods, plot style
@@ -149,6 +150,7 @@
 │                                                #   [--from-step N] [--square-mm MM]
 ├── run_filtering.sh                             # ./run_filtering.sh <dataset> [--joint J --axis A]
 ├── run_occlusion.sh                             # ./run_occlusion.sh <dataset> [options]
+│                                                #   | --edge <run> [options]
 ├── run_validation.sh                            # ./run_validation.sh <run> [--calibration DATASET]
 │                                                #   [--set KEY=VALUE] [--occlusion] | --compare [run ...]
 ├── collect_readme_assets.sh                     # Copies README figures from data/plots/ to docs/assets/

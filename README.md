@@ -305,7 +305,7 @@ Dataset_06: 752 still plate frames, 65 distinct poses (40 calibration, 25 held o
 
 ![Plate camera runtime displacement](docs/assets/spatial/plate_runtime_displacement.png)
 
-> Unreal Engine's camera and the depth reprojection shader are pinhole cameras. This map shows, for every pixel, how far the lens model would place a point compared with that pinhole camera, which is the error the runtime accepts as long as it does not apply the distortion. With the joint method step 4 replaces this map with the map of the lens it solved. For dataset_06 (Sigma 24–70 mm at 24 mm, barrel distortion) it is zero at the centre, 27 px at the edge of the central 80 % and 40 px in the frame corners. For dataset_05 the model was the pinhole and the map was zero.
+> Unreal Engine's cameras are pinhole cameras. This map shows, for every pixel, how far the lens model would place a point compared with that pinhole camera, which is the error that remains if the distortion is not applied. The runtime has applied it since December 2026 (3.8). With the joint method step 4 replaces this map with the map of the lens it solved. For dataset_06 (Sigma 24–70 mm at 24 mm, barrel distortion) it is zero at the centre, 27 px at the edge of the central 80 % and 40 px in the frame corners. For dataset_05 the model was the pinhole and the map was zero.
 
 ### 3.5 Step 3 — Stereo pair selection
 
@@ -349,14 +349,14 @@ The validation asks how well the calibration **predicts** new data, from the eas
 | Corner transfer | Board pose seen by the ZED, moved with *R* and *T*, drawn into the plate image, compared with the plate camera's detections | 0.98 · 0.93 px |
 | Excess over the floor | √(transfer² − floor²): the part added by the ZED-to-plate chain | 0.55 · 0.56 px |
 | **End-to-end** | ZED depth at each corner, moved with *R* and *T*, drawn into the plate image: the path the live system uses | **1.07 · 1.23 px** |
-| Pinhole runtime, end-to-end | The same, with the lens distortion left out, as the current pinhole shader does | 13.4 · 11.4 px |
+| Pinhole runtime, end-to-end | The same, with the lens distortion left out, as in the runtime before the lens correction | 13.4 · 11.4 px |
 
 All errors are in plate pixels (1 px ≈ 0.5 mm at 1 m for fx = 1883 px). Two **checks** accompany the numbers:
 
 - **Scale check:** the ratio between the ZED's measured depth and the board distance computed from the board's size. **0.9945** for dataset_06: the ZED depth reads 0.55 % shorter than the board geometry, just outside the 0.5 % tolerance (square implied by the depth: 28.20 mm instead of 28.36 mm). For dataset_05 it was 1.0009; with the design square length (28 mm) it had been 1.013, which revealed that the print was 1.3 % larger than designed.
 - **Runtime bias check:** the largest average offset of the end-to-end error in any distance band, the systematic shift visible along occlusion edges. **0.77 px** for dataset_06 (limit 1 px), so the 0.55 % scale difference is not visible in the composite at these distances.
 
-The calibration is **graded on the excess over the floor**, because only that part can be improved by a better calibration: below 0.5 px Excellent, 1 px Good, 2 px Acceptable, otherwise Poor. Dataset_06 is graded **Good** (0.56 px held-out excess); dataset_05 was graded Acceptable (1.53 px). The remaining runtime error is the lens distortion that the pinhole shader leaves out (last row of the table), not the calibration. Phase 7 measures the same distortion in the live composite.
+The calibration is **graded on the excess over the floor**, because only that part can be improved by a better calibration: below 0.5 px Excellent, 1 px Good, 2 px Acceptable, otherwise Poor. Dataset_06 is graded **Good** (0.56 px held-out excess); dataset_05 was graded Acceptable (1.53 px). The last row of the table shows why the runtime has to apply the lens distortion. Phase 7 measures its effect in the live composite, before and after the correction.
 
 **Reprojection error analysis** — `spatial/reprojection_error_analysis.png`
 
@@ -386,7 +386,7 @@ The calibration is **graded on the excess over the floor**, because only that pa
 
 ![Error across the plate frame](docs/assets/spatial/error_across_plate_frame.png)
 
-> The error of every corner against its distance from the plate camera's principal point (0 = image centre, about 1100 px = frame corner). The lines are averages per band. Blue, with the full lens model: about 1 px across the whole range the corners cover, up to 950 px from the centre, so the lens model holds out to the frame edges. Red, with the distortion left out as in the current pinhole shader: equal at the centre, then growing to about 27 px at 900 px. That gap is what the runtime has to apply to match the plate at the frame edges.
+> The error of every corner against its distance from the plate camera's principal point (0 = image centre, about 1100 px = frame corner). The lines are averages per band. Blue, with the full lens model: about 1 px across the whole range the corners cover, up to 950 px from the centre, so the lens model holds out to the frame edges. Red, with the distortion left out: equal at the centre, then growing to about 27 px at 900 px. The lens correction of the runtime closes this gap.
 
 **Corner coverage** — `spatial/corner_coverage_plate_rgb.png`, `spatial/corner_coverage_zed_rgb.png`
 
@@ -398,22 +398,24 @@ The calibration is **graded on the excess over the floor**, because only that pa
 
 ### 3.8 Step 6 — Values for Unreal Engine
 
-`apply_calibration.py --ue5` prints every value the real-time system needs (`--sensor-width-mm` adds the CineCamera focal length for a given filmback). The Unreal Engine values derived from the calibration (dataset_06, W × H = 1920 × 1080):
+Unreal Engine reads the values from one place, the asset `DA_SpatialCalibration`. After a new calibration, copy `data/json_output/<dataset>/spatial_calibration.json` into the `Calibration/` folder of the Unreal project and press **Import From Json** in the asset. The depth reprojection, the lens correction, the field of view of the CG cameras and the position of the tracked camera all take their values from it, so nothing is typed in by hand.
 
-| Where in Unreal Engine | Value | How it is derived |
+`apply_calibration.py --ue5` prints the same values for checking (`--sensor-width-mm` adds the CineCamera focal length for a given filmback). For dataset_06, W × H = 1920 × 1080:
+
+| Used for | Value | How it is derived |
 |---|---|---|
-| `ADepthReprojectionActor` intrinsics `Sony_FX/FY/CX/CY` (the runtime project still uses the earlier names; they map one to one to `Plate_FX/FY/CX/CY`) | 1883.1573, 1880.5793, 964.3626, 557.4134 | Joint plate camera matrix from `spatial_calibration.json` |
-| `ADepthReprojectionActor` `ZED_FX/FY/CX/CY` | 1049.5625, 1049.5625, 978.7469, 544.0296 | ZED SDK rectified intrinsics |
-| `ADepthReprojectionActor` `ExtrinsicRotation_Degrees` | X −1.1947, Y +0.1519, Z −0.0016 | *R* as Euler angles; the actor rebuilds R = Rz·Ry·Rx and passes `R_Row0–2` to `M_ZED_DepthReproject` |
-| `ADepthReprojectionActor` `ExtrinsicTranslation_Metres` | X −0.060452, Y +0.059218, Z +0.039815 | *T* (OpenCV axes, metres) |
-| Plate lens distortion (k1, k2, p1, p2, k3) | −0.26096, +0.84144, +0.00131, +0.00012, −1.01984 | Not yet used by the pinhole shader and CG cameras (3.7, last row) |
-| `BP_TrackerAnchor` lens offset, location | X −4.09, Y +6.06, Z +5.84 cm | Plate camera optical centre in the ZED's Unreal axes (X forward, Y right, Z up) |
-| `BP_TrackerAnchor` lens offset, rotation | X (Roll) −0.002°, Y (Pitch) +1.195°, Z (Yaw) −0.152° | Plate camera orientation in the same axes |
+| Plate camera intrinsics | 1883.1573, 1880.5793, 964.3626, 557.4134 | Joint plate camera matrix from `spatial_calibration.json` |
+| ZED intrinsics | 1049.5625, 1049.5625, 978.7469, 544.0296 | ZED SDK rectified intrinsics |
+| Rotation ZED → plate camera | X −1.1947, Y +0.1519, Z −0.0016 | *R* as Euler angles (R = Rz·Ry·Rx); `M_ZED_DepthReproject` receives it as `R_Row0–2` |
+| Translation ZED → plate camera | X −0.060452, Y +0.059218, Z +0.039815 | *T* (OpenCV axes, metres) |
+| Plate lens distortion (k1, k2, p1, p2, k3) | −0.26096, +0.84144, +0.00131, +0.00012, −1.01984 | Used by the reprojection and by `MF_PlateLensCorrection` in the compositing materials |
+| Lens offset of the tracked camera, location | X −4.09, Y +6.06, Z +5.84 cm | Plate camera optical centre in the ZED's Unreal axes (X forward, Y right, Z up) |
+| Lens offset of the tracked camera, rotation | X (Roll) −0.002°, Y (Pitch) +1.195°, Z (Yaw) −0.152° | Plate camera orientation in the same axes |
 | CineCamera focal length | 24.854 mm (filmback 25.341 × 14.254 mm, the URSA 12K 16:9 window) | f_mm = f_x × sensor width ÷ W; 16:9 sensor height = width × H ÷ W |
-| SceneCapture2D FOV angle | 54.023° | 2 × atan(W ÷ (2 f_x)) |
-| CG principal-point shift (UV) | −0.0022722, −0.0161235 | ((W/2 − c_x) ÷ W, (H/2 − c_y) ÷ H) |
+| Field of view of a pinhole camera | 54.02° | 2 × atan(W ÷ (2 f_x)) |
+| Field of view of the CG cameras | 57.5°, rendered at 2064 × 1161 | Wider than the pinhole value, because the corners of the plate show slightly more of the scene than a perfect lens would. `ADepthReprojectionActor` calculates it |
 
-The SceneCapture2D cameras that render the CG have no principal point setting, so the composite shifts its CG reads by the last row. The CG **depth** is read at the nearest whole texel of that shift, because blending depth between texels creates depths that do not exist.
+The CG cameras render without distortion. `MF_PlateLensCorrection` then bends their image into the shape of the plate and includes the offset of the optical centre.
 
 ### 3.9 Legacy diagnostic
 
@@ -562,17 +564,21 @@ Errors in the ZED depth map appear in two ways:
 
 | Stage | Where it runs | What it does |
 |---|---|---|
-| Confidence gating | Jetson, `zed_ndi_streamer.py` | Removes depth pixels whose ZED confidence value is above the threshold (50); they are sent as an explicit "invalid" code |
-| Depth transport | Jetson → NDI → Unreal Engine | Depth encoded as 8-bit codes (0–235 = 0.5–6.0 m, 255 = invalid) |
-| Reprojection | Unreal Engine, `M_ZED_DepthReproject` | Moves the ZED depth into the plate camera's viewpoint with the Phase 3 calibration, by walking along each plate pixel's line of sight through the ZED depth map. Invalid pixels are skipped, and areas hidden from the ZED take the background depth behind them |
-| Median filter | Unreal Engine, own pass | 5 × 5 median of the reprojected depth: removes isolated speckles without moving edges |
-| Occlusion matte | Unreal Engine, `M_MatteEMA` | Depth comparison with a small bias towards CG, 1-pixel erosion of the real-world cut-out, and a temporal average |
-| Edge refinement | Unreal Engine, composite material | Feathering and image-guided snapping of the matte edge to edges in the plate image |
+| Confidence gate | Jetson, `zed_ndi_streamer.py` | Removes depth pixels whose ZED confidence value is above the threshold and sends them as an explicit "invalid" code. The threshold is 95, the SDK default, so the gate is almost open |
+| Depth transport | Jetson → NDI → Unreal Engine | Depth encoded as 8-bit codes (0–235 = 0.5–6.0 m, 255 = invalid), one step is 2.3 cm. Each frame carries its capture time |
+| Depth selection | Unreal Engine, `PlateSync` component | Picks the depth frame captured closest to the moment of the plate |
+| Cleaning | Unreal Engine, `M_ZED_DepthClean` | Before the projection: a pixel at an outline takes the average depth of the side it belongs to, small steps are smoothed and small holes are filled |
+| Reprojection | Unreal Engine, `M_ZED_DepthReproject` | Moves the depth into the plate camera's viewpoint with the Phase 3 calibration, by walking along each plate pixel's line of sight through the depth map. Includes the lens distortion and the camera movement between the depth frame and the plate |
+| Median filter | Unreal Engine, `M_ZED_DepthMedian` | 5 × 5 median and an average of similar neighbours: remove what is left of isolated errors |
+| Occlusion matte | Unreal Engine, `M_MatteEMA` | Compares real and virtual depth, with a soft transition of about 2 cm. The name dates from a temporal average that is no longer used |
+| Edge refinement | Unreal Engine, `M_DepthOcclusionComposite` | Guided filter that moves the matte edge to the edge visible in the plate (radius 12 px, ε 0.0003), feather 1 px, sharpening 0.5 |
 
-Two findings from bringing this pipeline up on the rig shaped it:
+Findings from bringing this pipeline up on the rig:
 
-- **The NDI depth texture is treated as a colour image.** Unreal Engine marks NDI video textures as sRGB and converts every value with the sRGB-to-linear curve when it reads them. For depth codes this compresses all distances towards the camera (2.0 m was read as about 0.8 m), so the reprojection over-corrected the parallax between the two cameras. The reprojection shader now converts the values back. With the correct depth, the depth silhouette lands on the performer in the plate image, and most edge artefacts disappear.
-- **A hole-fill stage was removed.** Filling invalid pixels with the nearest valid depth was useful while the reprojection streaked at invalid pixels. Once the reprojection skipped invalid pixels and decoded depth correctly, the fill only enlarged the performer's cut-out at every hole and made the edges flicker.
+- **The NDI depth texture is treated as a colour image.** Unreal Engine marks NDI video textures as sRGB and converts every value with the sRGB-to-linear curve when it reads them. For depth codes this compresses all distances towards the camera (2.0 m was read as about 0.8 m), so the reprojection over-corrected the parallax between the two cameras. The shader now converts the values back.
+- **Cleaning has to come before the projection.** Around every object the depth map has a thin border of missing and false values. The projection stretches this border into spikes, which no later filter removes completely. A hole-fill stage after the projection made the edges worse and was removed.
+- **A stronger confidence gate did not help.** With a threshold of 50, CG cut into the performer's body. The gate was therefore opened to 95, and the edge is corrected by the cleaning and the guided filter instead.
+- **Temporal smoothing was removed.** It compares a pixel with its own past and trailed behind movement.
 
 ### 6.1 The offline service: confidence-gating validation
 
@@ -580,7 +586,7 @@ Two findings from bringing this pipeline up on the rig shaped it:
 docker compose run --rm occlusion ./run_occlusion.sh <dataset name> [options]
 ```
 
-The ZED SDK gives every depth pixel a **confidence value** from 1 (reliable) to 100 (unreliable). The gate removes every pixel above a threshold. This service measures, on a recorded dataset, **how many pixels the gate removes, where, and how that changes with scene motion**, before the threshold is used live. It reads the synced `zed_depth` and `zed_confidence` frames, so it runs after Phases 1 and 2.
+The ZED SDK gives every depth pixel a **confidence value** from 1 (reliable) to 100 (unreliable). The gate removes every pixel above a threshold. This service measures, on a recorded dataset, **how many pixels the gate removes, where, and how that changes with scene motion**, before a threshold is used live. It reads the synced `zed_depth` and `zed_confidence` frames, so it runs after Phases 1 and 2.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -616,7 +622,7 @@ The first and last frames of a recording show the performer walking to and from 
 | 3000 to 4700 | 0.59 % | |
 | 4700 to 6049 | 0.52 % | |
 
-The removed pixels concentrate on silhouette edges, in the gaps between the arms and the torso, and in a few regions on the body that repeat at the same locations over time. On the live rig, the same threshold raises the share of pixels without depth from about 6 % (SDK default threshold 95) to 10–12 %, and removes the false "near" pixels that cut holes into the CG.
+The removed pixels concentrate on silhouette edges, in the gaps between the arms and the torso, and in a few regions on the body that repeat at the same locations over time. On the live rig, the same threshold raises the share of pixels without depth from about 6 % (SDK default threshold 95) to 10–12 %, and removes false "near" pixels that cut holes into the CG. It also removed pixels on the body, so the live system now uses 95 (see the summary above).
 
 ### Plots
 
@@ -671,10 +677,52 @@ The removed pixels concentrate on silhouette edges, in the gaps between the arms
 
 > The `summary` values are those of the dataset_01 run; the `samples` and `per_frame` entries show the field layout only. `motion_energy_mm` is `null` for the first frames of the range, where there is no earlier frame to compare against.
 
-### 6.2 Limits
+### 6.2 The edge test
+
+```bash
+docker compose run --rm occlusion ./run_occlusion.sh --edge <run> [options]
+```
+
+The live occlusion cleans the depth map before it is projected into the plate camera, and fits the edge to the plate image afterwards. This test repeats these steps on one recorded scene and measures the cut-out after each of them against the outline of the object in the plate.
+
+Two files in `data/raw/edge/<run>/` are needed, taken while the rig and the scene stand still:
+
+- `snapshot.npz`: `curl "http://<rig>:2002/snapshot?frames=10" -o snapshot.npz`
+- `plate.png`: the plate image without CG. Borders of a screenshot are cut with `--trim`.
+
+| Value | Meaning |
+|---|---|
+| offset | Mean distance of the cut-out from the object; positive means too large |
+| 95 % | 95 % of the outline is closer than this |
+| roughness | Unevenness of the outline |
+| flicker | Share of pixels near the edge that change sides between two depth frames, although nothing moves |
+
+Use an object that stands out from its background, and limit the test to it with `--region`. The background around it has to be plain: in front of a pattern, dark parts of the pattern are taken for the object. Check `reference.jpg` first: the green line has to follow the object. The guided filter uses the same plate image as the reference, so its value is slightly favoured. The live result is measured with the [occlusion test](#73-occlusion-test).
+
+### Result — edge test `jacket`
+
+The sleeve of a dark jacket on a stand, in front of a dark background, with a virtual surface at 3.5 m:
+
+```bash
+docker compose run --rm occlusion ./run_occlusion.sh --edge jacket --region 1230 570 1790 800 --trim 1 9 1 4
+```
+
+| Step | Offset | 95 % | Roughness | Flicker |
+|---|---|---|---|---|
+| Projected without cleaning | 1.9 px | 11.7 px | 3.2 px | 2.8 % |
+| Cleaned before the projection | 1.2 px | 6.0 px | 1.9 px | 1.0 % |
+| With guided filter | −0.2 px | **3.2 px** | 1.5 px | 0.4 % |
+
+![Edge of the sleeve after each step](docs/assets/occlusion/edge_steps.png)
+
+> The sleeve in front of the virtual surface (blue) after each step, brightened for display. Dark areas outside the sleeve are real background that should be covered. Top: the spikes the projection makes out of the border of the depth map. Middle: cleaning first removes the spikes, but the cut-out stays slightly too large. Bottom: the guided filter moves the edge onto the sleeve.
+
+This is one object at rest. The rest of the jacket hangs in front of a checkerboard and is left out, because its outline cannot be found reliably there.
+
+### 6.3 Limits
 
 - The removal rate is a **proxy**: it shows that the gate targets the right pixels, not how often the live composite is actually wrong, which needs the live system.
-- The edge refinement stages (median, matte, feathering, guided filtering) run only in Unreal Engine. Offline versions would need frame-accurate depth for every plate frame, so they are tuned on the rig.
+- The edge refinement runs live only in Unreal Engine. The edge test repeats its steps on one scene at rest; movement is measured on the rig.
 - **Disocclusion:** next to every foreground object there is a strip the plate camera sees and the ZED cannot (about 13 cm between the two optical centres on the dataset_05 rig, about 9 cm on the dataset_06 rig). The reprojection fills it with the background depth, which is correct for the background but cannot recover detail inside the strip.
 
 ---
@@ -726,8 +774,10 @@ Change **one setting at a time** between runs, keep the pan speeds similar, and 
 
 ```bash
 docker compose run --rm validate ./run_validation.sh test_03_edges \
-    --set offset_s=0 --set smoothing=off --set zed_sdk=5.2
+    --set smoothing=off --set plate_delay_ms=160 --set lens_correction=on
 ```
+
+`lens_correction` also changes the calculation. With `on`, the marker is compared with its position in the distorted image, because the CG layer then contains the distortion of the plate lens. Without it, the CG layer is treated as an ideal pinhole image. The other settings are only stored.
 
 `--calibration` names the dataset whose spatial calibration describes the plate lens (default `dataset_06`). `--skip-detection` reuses the detections and repeats only the analysis.
 
@@ -736,7 +786,8 @@ docker compose run --rm validate ./run_validation.sh test_03_edges \
 This test uses its own recording: a person walks between the camera and a **plain, coloured CG plane**. No board or marker is needed. The occlusion cuts a hole into the plane where the ZED sees the person. When the hole does not match the person, the real background becomes visible as a **strip** between the plane and the person.
 
 - **Strip while standing still:** the edge error of the cut-out.
-- **Strip while walking:** the same, plus the distance walked during the delay between the depth and the camera image. The delay is the extra width divided by the walking speed in the image.
+- **Roughness and boiling while standing still:** how jagged the edge is, and how much it changes between two video frames. For both, 95 % of the rows are below the reported value.
+- **Strip while walking:** the same as standing, plus the distance walked during the delay between the depth and the camera image. The delay is the extra width divided by the walking speed in the image.
 
 Recording: the camera stays on the tripod, the first second shows the scene without the person, and the person wears dark clothes in front of a light, colourless pattern that extends above the plane. Walk in both directions, slowly and at normal speed, and stand still in front of the plane for at least two seconds.
 
@@ -752,7 +803,11 @@ Recording: the camera stays on the tripod, the first second shows the scene with
 
 These are engineering targets of this project, not a published standard. They are defined in one place, `LIMITS` in `system_validation/validation_common.py`. A result is **borderline** when its uncertainty reaches across the limit.
 
-### 7.5 Results — baseline, December 2026
+### 7.5 Results
+
+The baseline shows the system before the corrections, the later runs show it after them. `runs.csv` in `docs/assets/validation/` holds the values of all runs.
+
+#### Baseline, 27 and 28 December 2026
 
 ZED SDK 5.2, plate delay 1 frame, pinhole CG cameras (no lens distortion). *Smoothing* is the 1 Euro Filter on the camera pose with `FcMin` 0.5, `Beta` 0.05, `DCutoff` 1.0 on all axes; *offset* is the LiveLink source offset.
 
@@ -763,7 +818,7 @@ ZED SDK 5.2, plate delay 1 frame, pinhole CG cameras (no lens distortion). *Smoo
 | `trial3_offset0_smoothing-off` | 0 | off | **5 ± 14 ms** | **4.2 px** | 0.04 px | none |
 | `test_03_edges` | 0 | off | 10 ± 11 ms | 1.2 px | 0.01 px | none |
 
-- **The smoothing filter causes most of the delay.** With these values it adds about 145 ms and removes almost no visible trembling on a tripod. Handheld operation has not been measured yet.
+- **The smoothing filter causes most of the delay.** With these values it adds about 145 ms and removes almost no visible trembling on a tripod.
 - **The method measures a known change correctly.** Between the first two runs only the LiveLink offset changed, by 33 ms; the measured delay changed by 35 ms.
 - **Lost tracking** occurred once in each run with smoothing on and in neither run with it off. Four runs are not enough to name the cause.
 
@@ -793,13 +848,56 @@ Occlusion, `test_04_walkPast` (13 walks past the camera):
 - **Walks to the right show more delay than walks to the left.** A pure delay would be equal in both directions, so part of the error may depend on the side of the person. The cause is not known yet.
 - **The widest strip is a short stall:** for a few frames the depth was about three frames late.
 
+#### After the corrections, 30 December 2026
+
+The CG layer and the depth are now chosen by capture time, the lens distortion is corrected, and the rig is connected by cable. Smoothing is off in all runs of this table.
+
+| Run | Change | Delay | Typical error while panning | Error after returning to the start |
+|---|---|---|---|---|
+| `test_03_switchDelay` | Before the corrections of the delay | 83 ± 23 ms | 6.7 px | 19.2 px |
+| `fix_test` | Hidden delay in Live Link cancelled | 5 ± 15 ms | 3.2 px | 2.7 px |
+| `change_ZED_settings` | Other tracking settings of the ZED | **3 ± 9 ms** | 2.7 px | 0.5 px |
+| `acitvate_interpolation` | Interpolation between two poses | 15 ± 9 ms | 1.9 px | 0.8 px |
+
+- **The hidden delay came from Live Link.** It estimates the travel time of the poses and subtracts it. The poses already carry their capture time, so the travel time was subtracted twice.
+- **The lens correction works at the right edge.** In `test_03_edges_wired_setUp`, the marker was 3.7 px off at 856 px from the centre, compared with 18.3 px at almost the same place before. This is still above the limit of 2 px.
+- **Left of the centre, 8 to 10 px remain** in the later runs, even with a still camera. The cause is not known.
+
+Occlusion, `G_1` (34 walks), recorded before the guided filter was widened to 12 px:
+
+| Quantity | Result | Limit |
+|---|---|---|
+| Background strip, person still | 7 px left, 5 px right | 5 px: fail |
+| Roughness and boiling, person still | 1 px and 1 px | |
+| Depth delay, typical walk | **0 ms** | |
+| Depth delay, high end | 30 ms | 17 ms: fail |
+| Widest strip | 85 px, between arm and torso | |
+
+- **The depth fits the plate in time.** In the 22 walks of at least 10 px per frame, the delay lies between −6 and 0 ms. All high values belong to slower movements, where a small edge error is divided by a low speed and looks like a delay.
+- **The strip is wider than in the baseline**, but the two tests used planes of different size and are only roughly comparable.
+
+#### Smoothing with the One Euro Filter, 31 December 2026
+
+`Beta` is now 5 instead of 0.05 (`FcMin` 0.5 and `DCutoff` 1.0 are unchanged). Both runs contain still periods, slow and fast pans, tilts and handheld movement.
+
+| Run | Smoothing | Delay | Trembling |
+|---|---|---|---|
+| `test_05_smoothing_off` | off | 20 ± 7 ms | 0.043 px |
+| `test_05_smoothing_on` | on | 15 ± 10 ms | 0.033 px |
+
+- **The filter adds no measurable delay.** The difference between the runs is smaller than their uncertainty. With the old `Beta` it was about 145 ms. The filter itself is measured from the engine log in [`XR_System_Tracking`](https://github.com/Muhannad7794/XR_System_Tracking).
+- **The delay is above the limit in both runs**, so its cause is not the filter. These runs also contain faster movement than the earlier ones.
+- **Tilting makes the tracking drift.** In the still period after the tilts, the marker was 33 to 37 px too low in both runs, and during the handheld part the error grew to almost 100 px. The board and the marker are filmed together, so this is an error of the tracked pose and not a movement of the tripod. Smoothing cannot correct it.
+- **The drift limits the comparison.** Periods with a large error are left out of the delay. In the run without smoothing this is most of the recording, so its value describes mainly the first pans.
+- **13 % of the frames of the run with smoothing are repeated.** They are left out of the calculation.
+
 ### 7.6 Plots
 
 **Comparison of runs** — `validation/comparison.png`
 
 ![Comparison of validation runs](docs/assets/validation/comparison.png)
 
-> Each result for every run, with its limit as a dashed line. Bars that end left of the line pass. Each panel lists only the runs in which that quantity was measured.
+> Selected runs, with the limit as a dashed line. Bars that end left of the line pass. Each panel lists only the runs in which that quantity was measured. `test_03_edges_wired_setUp` was recorded before the hidden delay was found, which explains its long delay.
 
 **Error over time** — `validation/<run>/delay_over_time.png`
 
@@ -821,13 +919,17 @@ Occlusion, `test_04_walkPast` (13 walks past the camera):
 
 ![Error across the image](docs/assets/validation/lens_error.png)
 
-> The error in each still period against the marker's position in the image. Blue: what the viewer sees. Orange: what would remain after a perfect distortion correction. A blue series that grows towards the edge while the orange one stays low is lens distortion. Orange points away from zero are tracking drift, placement or calibration error.
+> The error in each still period against the marker's position in the image, before the lens correction. Blue: what the viewer sees. Orange: what would remain after a perfect distortion correction. A blue series that grows towards the edge while the orange one stays low is lens distortion. Orange points away from zero are tracking drift, placement or calibration error.
+
+![Error across the image with the lens correction](docs/assets/validation/lens_error_corrected.png)
+
+> The same test with the lens correction running. The orange series is left out, because the image shown to the viewer is already corrected.
 
 **Occlusion delay** — `validation/<run>/occlusion_delay.png`
 
 ![Occlusion strip and depth delay](docs/assets/validation/occlusion_delay.png)
 
-> Top: the width of the background strip in every frame against the walking speed. Dots along the bottom are frames in which the depth fits; dots near the orange line are one frame late, and dots above it are later still. Bottom: the median delay of each walk.
+> `G_1`. Top: the width of the background strip in every frame against the walking speed. Dots along the bottom are frames in which the depth fits; dots near the orange line are one frame late, and dots above it are later still. Bottom: the median delay of each walk.
 
 **Movement while still** — `validation/<run>/stillness.png`
 
@@ -840,6 +942,7 @@ Occlusion, `test_04_walkPast` (13 walks past the camera):
 - The service measures the **total** error. The share of one component is found by changing only that component between two runs.
 - The delay of an adaptive filter depends on speed: the 1 Euro Filter delays slow movement more than fast movement. The value is an effective delay at the pan speed of the run, which is stored with it.
 - The uncertainty of the delay is larger than its 5 ms limit in these runs, so values near the limit cannot be separated from it.
+- The delay is measured from horizontal movement only. Tilts and forward movement are not included.
 - Drift over time also contributes to the error between still periods.
 - Repeated video frames are detected and left out. A dropped frame in the recording does not change the measured position error, but a pause in the video is not evidence of a tracking stall. Frame delivery of the ZED is tested on the Jetson with `diagnostics/grab_test.py` in the rig repository.
 - The occlusion test sees only a strip that opens beside the person. On the other side the CG plane covers part of the person, which has the same cause but is not measured. Depth that arrives too early is not detected either.
@@ -850,9 +953,10 @@ Occlusion, `test_04_walkPast` (13 walks past the camera):
 
 | Repository | Role |
 |---|---|
-| [`VP_AR_full_System`](https://github.com/Muhannad7794/VP_AR_full_System) | This repository. Offline pipeline: extraction, temporal and spatial alignment, kinematics, occlusion validation, system validation. |
-| [`VP_AR_full_System_runtime`](https://github.com/Muhannad7794/VP_AR_full_System_runtime) | UE5 runtime: camera tracking, compositing, occlusion, EI descriptor components, Niagara, mode switching. |
-| [`vp_baseFree_tracking`](https://github.com/Muhannad7794/vp_baseFree_tracking) | Adaptive smoothing analysis pipeline for camera tracking. |
+| [`XR_System_Occlusion`](https://github.com/Muhannad7794/XR_System_Occlusion) | This repository. Offline pipeline: extraction, temporal and spatial alignment, kinematics, occlusion validation, system validation. |
+| [`XR_System_runtime`](https://github.com/Muhannad7794/XR_System_runtime) | UE5 runtime: camera tracking, compositing, occlusion, EI descriptor components, Niagara, mode switching. |
+| [`XR_System_Tracking`](https://github.com/Muhannad7794/XR_System_Tracking) | Analysis of the camera smoothing: One Euro Filter and three earlier models, with a runtime validation. |
+| [`XR_System_rig`](https://github.com/Muhannad7794/XR_System_rig) | Software of the Jetson: tracking, depth stream, recorder, diagnostics. |
 
 ---
 
@@ -894,6 +998,9 @@ Occlusion, `test_04_walkPast` (13 walks past the camera):
 | **Occlusion refinement** | |
 | `data/json_output/<dataset>/occlusion_stage1_report.json` | Gating statistics, per-frame rates, selected samples |
 | `data/plots/<dataset>/occlusion/` | `confidence_gating_rejection_rate.png`, `rejection_frequency_map.png`, `samples/` |
+| `data/raw/edge/<run>/` | `snapshot.npz` and `plate.png` of the edge test (input) |
+| `data/json_output/edge/<run>/edge.json` | Values after each step, settings |
+| `data/plots/edge/<run>/` | `edge_steps.png`, `reference.jpg` |
 | **System validation** | |
 | `data/raw/validation/<run>.mp4` | Recording of the final composite (input) |
 | `data/json_output/validation/<run>/settings.json` | Runtime settings, video, board and still periods of the run |
@@ -915,8 +1022,11 @@ Occlusion, `test_04_walkPast` (13 walks past the camera):
 The validation figures are refreshed separately, because they come from several runs:
 
 ```bash
-./collect_readme_assets.sh --validation [run with smoothing on] [run with smoothing off] [run with holds] [occlusion run]
-# default: --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges test_04_walkPast
+./collect_readme_assets.sh --validation [run with smoothing on] [run with smoothing off] [run with holds] [the same with lens correction] [occlusion run]
+# default: --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges test_03_edges_wired_setUp G_1
+
+./collect_readme_assets.sh --edge [run]
+# default: --edge jacket
 ```
 
 This also copies `runs.csv` to `docs/assets/validation/`, so the numbers behind the figures are under version control.
@@ -928,7 +1038,7 @@ This also copies `runs.csv` to `docs/assets/validation/`, so the numbers behind 
 See [`directory_structure.txt`](directory_structure.txt) for the annotated tree. In short:
 
 ```
-VP_AR_full_System/
+XR_System_Occlusion/
 ├── data/                     # Not tracked: raw recordings and every output
 ├── docs/                     # Project page and the README figures (docs/assets/)
 ├── temporal_alignment/       # Phase 2 (and check_svo.py)

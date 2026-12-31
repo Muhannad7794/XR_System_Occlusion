@@ -8,9 +8,12 @@
 #   ./collect_readme_assets.sh dataset_06 dataset_01 dataset_01
 #
 # The system validation figures come from several runs and are copied on their own:
-#   ./collect_readme_assets.sh --validation [smoothing_on_run] [smoothing_off_run] [holds_run]
+#   ./collect_readme_assets.sh --validation [smoothing_on_run] [smoothing_off_run] [holds_run] [corrected_run] [occlusion_run]
 # Defaults:
-#   --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges
+#   --validation trial2_offset0_smoothing-on trial3_offset0_smoothing-off test_03_edges test_03_edges_wired_setUp G_1
+#
+# The figure of the edge test:
+#   ./collect_readme_assets.sh --edge [run]      (default: jacket)
 #
 # The spatial dataset also provides the temporal alignment plots, because the
 # README shows both phases for the same recording. Missing plots are reported
@@ -45,9 +48,11 @@ if [ "$1" = "--validation" ]; then
   ON=${2:-trial2_offset0_smoothing-on}
   OFF=${3:-trial3_offset0_smoothing-off}
   HOLDS=${4:-test_03_edges}
+  CORRECTED=${5:-test_03_edges_wired_setUp}
+  WALKS=${6:-G_1}
   PLOTS=data/plots/validation
   ASSETS=docs/assets/validation
-  echo "System validation (smoothing on: $ON, smoothing off: $OFF, holds: $HOLDS)"
+  echo "System validation (smoothing on: $ON, smoothing off: $OFF, holds: $HOLDS, lens corrected: $CORRECTED, occlusion: $WALKS)"
   copy "$PLOTS/$OFF/composite_frame.jpg" "$ASSETS/composite_frame.jpg"
   for f in delay_over_time delay_against_speed; do
     copy "$PLOTS/$ON/$f.png" "$ASSETS/${f}_smoothing_on.png"
@@ -55,8 +60,17 @@ if [ "$1" = "--validation" ]; then
   done
   copy "$PLOTS/$HOLDS/lens_error.png" "$ASSETS/lens_error.png"
   copy "$PLOTS/$HOLDS/stillness.png" "$ASSETS/stillness.png"
+  copy "$PLOTS/$CORRECTED/lens_error.png" "$ASSETS/lens_error_corrected.png"
+  copy "$PLOTS/$WALKS/occlusion_delay.png" "$ASSETS/occlusion_delay.png"
   copy "$PLOTS/comparison.png" "$ASSETS/comparison.png"
   copy "data/json_output/validation/runs.csv" "$ASSETS/runs.csv"
+  finish
+fi
+
+if [ "$1" = "--edge" ]; then
+  RUN=${2:-jacket}
+  echo "Edge test ($RUN)"
+  copy "data/plots/edge/$RUN/edge_steps.png" "docs/assets/occlusion/edge_steps.png"
   finish
 fi
 

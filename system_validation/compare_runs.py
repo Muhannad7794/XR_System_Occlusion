@@ -69,6 +69,8 @@ def collect(run):
             "depth_delay_median_ms": occlusion.get("depth_delay_median_ms"),
             "depth_delay_high_ms": occlusion.get("depth_delay_high_ms"),
             "edge_strip_px": occlusion.get("strip_standing_px"),
+            "edge_roughness_px": occlusion.get("edge_roughness_px"),
+            "edge_boiling_px": occlusion.get("edge_boiling_px"),
             "strip_largest_px": occlusion.get("strip_largest_px"),
             "repeated_frames_percent": round(
                 100 * settings["repeated_frames"] / settings["frames"], 1

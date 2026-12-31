@@ -75,7 +75,7 @@ def print_ue5(cal, sensor_width_mm=None):
     d = rt.get("Plate_Distortion_k1_k2_p1_p2_k3")
     if d and any(abs(v) > 0 for v in d):
         print(
-            f"  Plate camera lens distortion (k1, k2, p1, p2, k3), not used by the pinhole shader: {fmt_vec(d, 5)}"
+            f"  Plate camera lens distortion (k1, k2, p1, p2, k3), used by the lens correction: {fmt_vec(d, 5)}"
         )
 
     # Rotation as Euler angles for ADepthReprojectionActor.ExtrinsicRotation_Degrees,
@@ -84,9 +84,8 @@ def print_ue5(cal, sensor_width_mm=None):
     ex, ey, ez = euler_xyz_deg(R)
     t = rt["T_Metres"]
     print("\n" + "=" * 64)
-    print("  ADepthReprojectionActor - Details panel")
+    print("  Rotation and translation (DA_SpatialCalibration imports them from the file)")
     print("=" * 64)
-    print("  Sony_FX/FY/CX/CY       = Plate_FX/FY/CX/CY above (the runtime keeps the older names)")
     print("  ZED_FX/FY/CX/CY        = as above")
     print(f"  ExtrinsicRotation_Degrees    X {ex:+.4f}   Y {ey:+.4f}   Z {ez:+.4f}   (Euler, R = Rz Ry Rx)")
     print(f"  ExtrinsicTranslation_Metres  X {t[0]:+.6f}   Y {t[1]:+.6f}   Z {t[2]:+.6f}")

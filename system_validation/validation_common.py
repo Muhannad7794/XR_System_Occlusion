@@ -103,6 +103,14 @@ def load_frames(run):
     return pd.read_csv(p["frames"]), settings
 
 
+def expected_position(settings):
+    """Prefix of the columns with the correct marker position. With the lens
+    correction running, the CG layer contains the distortion of the plate lens
+    ("seen"); without it, the CG layer is an ideal pinhole image ("target")."""
+    on = settings["runtime_settings"].get("lens_correction") == "on"
+    return "seen" if on else "target"
+
+
 # ---------------------------------------------------------------------------
 # Geometry
 # ---------------------------------------------------------------------------

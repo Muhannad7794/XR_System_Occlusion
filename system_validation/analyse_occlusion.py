@@ -19,6 +19,13 @@ The delay can differ between walks, because the depth and the camera image are
 not synchronised. The verdict therefore uses the high end (90th percentile of
 the walks), not the median: a delay that is visible in some walks is a fault.
 
+Edge quality, measured while the person stands still:
+
+    roughness    how far the edge of the plane jumps from row to row, after its
+                 smooth shape has been removed: jagged edges
+    boiling      how far these small deviations change from one video frame to
+                 the next, although the person stands: moving edges
+
 A late depth opens the strip on the side the person walks away from.
 On the other side the plane covers part of the person; that error has the same
 cause but is not measured, because the hidden edge is not visible.
@@ -41,6 +48,7 @@ from datetime import datetime
 import cv2
 import numpy as np
 import pandas as pd
+from scipy import ndimage
 
 import validation_common as vc
 from detect_markers import find_video
@@ -54,6 +62,7 @@ BLOCK_ROWS = 30  # rows combined into one strip value (about one pattern block)
 MAX_STRIP_PX = 220
 WALK_SPEED_PX = 4.0  # px per frame above which the person walks
 STAND_SPEED_PX = 1.0  # px per frame below which the person stands
+SHAPE_ROWS = 31  # rows over which the shape of the person is taken as smooth
 STALL_MS = 80.0  # a strip that implies a longer delay is reported as a stall
 
 
@@ -115,8 +124,20 @@ def strip_width(gap_rows, edges):
     return float(np.median(np.nanmax(blocks, axis=1))), float(np.nanmedian(edges))
 
 
+def edge_detail(edges):
+    """Small deviations of the plane edge from its smooth shape, per row."""
+    known = np.isfinite(edges)
+    if known.mean() < 0.7:
+        return np.full(len(edges), np.nan)
+    rows = np.arange(len(edges))
+    filled = np.interp(rows, rows[known], edges[known])
+    detail = filled - ndimage.median_filter(filled, SHAPE_ROWS)
+    detail[~known] = np.nan
+    return detail
+
+
 def measure_frame(patch, colour):
-    """Strip width and plane edge on the left and right side of the person."""
+    """Strip width, plane edge and edge detail on both sides of the person."""
     plane = (
         np.abs(patch.astype(np.int16) - colour.astype(np.int16)).max(axis=2)
         < COLOUR_TOLERANCE
@@ -124,10 +145,10 @@ def measure_frame(patch, colour):
     hole = ~plane
     columns = np.flatnonzero(hole.mean(axis=0) > 0.3)
     if hole.mean() < 0.05 or len(columns) == 0:
-        return [np.nan] * 4
+        return [np.nan] * 4, [np.full(len(patch), np.nan)] * 2
     middle = int(np.median(columns))
     background = is_background(patch)
-    values = []
+    values, details = [], []
     for side in (-1, 1):
         view = slice(None, middle + 1) if side < 0 else slice(middle, None)
         h, b = hole[:, view], background[:, view]
@@ -141,7 +162,13 @@ def measure_frame(patch, colour):
         gap = np.where(inside, distance, 0).max(axis=1)
         width, edge = strip_width(gap, reach)
         values += [width, middle + side * edge]
-    return values
+        details.append(edge_detail(reach))
+    return values, details
+
+
+def percentile_95(values):
+    values = np.abs(values[np.isfinite(values)])
+    return float(np.percentile(values, 95)) if len(values) >= 100 else np.nan
 
 
 def main():
@@ -173,6 +200,7 @@ def main():
 
     capture = cv2.VideoCapture(video)
     rows, previous = [], None
+    last_details = None
     while True:
         ok, image = capture.read()
         if not ok:
@@ -183,12 +211,25 @@ def main():
             np.inf if previous is None else float(cv2.absdiff(small, previous).mean())
         )
         previous = small
+        repeated = change < vc.REPEAT_DIFFERENCE
+        values, details = measure_frame(patch, colour)
+        quality = []
+        for number, detail in enumerate(details):
+            moved = (
+                np.nan
+                if last_details is None
+                else percentile_95(detail - last_details[number])
+            )
+            quality += [percentile_95(detail), moved]
+        if not repeated:
+            last_details = details
         rows.append(
             (
                 len(rows),
                 len(rows) / fps,
-                change < vc.REPEAT_DIFFERENCE,
-                *measure_frame(patch, colour),
+                repeated,
+                *values,
+                *quality,
             )
         )
         if len(rows) % 600 == 0:
@@ -204,6 +245,10 @@ def main():
             "edge_left",
             "strip_right_px",
             "edge_right",
+            "rough_left_px",
+            "boil_left_px",
+            "rough_right_px",
+            "boil_right_px",
         ],
     )
     frames[["edge_left", "edge_right"]] += left
@@ -235,6 +280,19 @@ def main():
             f"[ERROR] Not enough usable frames: standing {len(standing)}, walking {len(walking)}."
         )
     still = standing.groupby("side")["strip_px"].median()
+    quality = {
+        name: float(
+            np.nanmedian(
+                np.concatenate(
+                    [
+                        frames.loc[part["frame"], f"{name}_{side}_px"].to_numpy()
+                        for side, part in standing.groupby("side")
+                    ]
+                )
+            )
+        )
+        for name in ("rough", "boil")
+    }
     base = walking["side"].map(still).fillna(standing["strip_px"].median())
     walking["delay_ms"] = (walking["strip_px"] - base) / walking["away_px"] / fps * 1000
 
@@ -268,6 +326,8 @@ def main():
         "strip_standing_px": round(edge, 1),
         "strip_standing_by_side_px": {k: round(float(v), 1) for k, v in still.items()},
         "strip_verdict": vc.verdict(edge, vc.LIMITS["edge_strip_px"]),
+        "edge_roughness_px": round(quality["rough"], 2),
+        "edge_boiling_px": round(quality["boil"], 2),
         "depth_delay_median_ms": round(delay, 1),
         "depth_delay_high_ms": round(high, 1),
         "depth_delay_spread_ms": round(spread, 1),
@@ -302,6 +362,10 @@ def main():
 
     print(
         f"  strip while standing {edge:.1f} px (limit {vc.LIMITS['edge_strip_px']:g}): {result['strip_verdict']}"
+    )
+    print(
+        f"  edge while standing: roughness {quality['rough']:.1f} px, "
+        f"boiling {quality['boil']:.1f} px (95 % of the rows are below)"
     )
     for q in passes:
         print(

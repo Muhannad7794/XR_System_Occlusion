@@ -86,6 +86,10 @@ def main():
     frames, settings = vc.load_frames(args.run)
     fps = settings["fps"]
     K = np.asarray(settings["plate_camera_matrix"])
+    # With lens correction, the composite contains the distortion of the plate
+    # lens. The marker is then compared with the distorted position (seen_x).
+    corrected = settings["runtime_settings"].get("lens_correction") == "on"
+    reference = "seen_x" if corrected else "target_x"
     t = frames["time_s"].to_numpy()
     good = vc.usable(frames)
     window = int(vc.TREND_WINDOW_S * fps) | 1
@@ -94,7 +98,7 @@ def main():
         filled = vc.fill_gaps(t, frames[column].to_numpy(), good)
         return np.degrees(np.arctan((filled - K[0, 2]) / K[0, 0]))
 
-    target, marker = angle("target_x"), angle("marker_x")
+    target, marker = angle(reference), angle("marker_x")
     px_per_degree = np.radians(1.0) * K[0, 0]
     speed = np.gradient(vc.moving_average(target, 5), t)
     moving = vc.moving_average((np.abs(speed) > 0.3).astype(float), fps) > 0.2
@@ -148,7 +152,7 @@ def main():
             }
         )
 
-    error = (frames["marker_x"] - frames["target_x"]).to_numpy()
+    error = (frames["marker_x"] - frames[reference]).to_numpy()
     fast = kept[np.abs(speed[kept]) > 1.0]
     value = delay * 1000.0
     limit = vc.LIMITS["delay_ms"]
@@ -191,7 +195,7 @@ def main():
     plotted = np.where(good, error, np.nan)
     axes[0].plot(
         t,
-        np.where(good, frames["target_x"], np.nan),
+        np.where(good, frames[reference], np.nan),
         color=vc.COLOURS["b"],
         linewidth=2,
         label="Where the marker should be (from the real board)",
